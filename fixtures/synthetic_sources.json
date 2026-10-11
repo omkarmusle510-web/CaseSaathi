@@ -1,0 +1,14 @@
+{
+  "sources": [
+    {
+      "source_name": "synthetic-garden-note.txt",
+      "modality": "text",
+      "content": "Synthetic garden note: basil grows best in bright light and evenly moist soil."
+    },
+    {
+      "source_name": "synthetic-bicycle-note.txt",
+      "modality": "text",
+      "content": "Synthetic bicycle note: tire pressure should be checked with a working gauge before a ride."
+    }
+  ]
+}

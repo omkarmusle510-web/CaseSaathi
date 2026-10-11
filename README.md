@@ -1,1 +1,238 @@
-# testzenom
+# Zenom
+
+> When harassment becomes a pattern, Zenom turns the fragments into a record.
+
+Zenom is an evidence-first incident documentation and case intelligence
+application. The case record is the product: the user creates a case, records
+incidents and timeline entries, preserves original evidence, and reviews the
+record. Zenom assists; the user decides. It does not determine guilt, submit
+complaints, or silently share evidence.
+
+## Current implementation
+
+The supported application stack is the corrected SafeHer-compatible direction:
+
+- React 19 + Vite + JSX frontend (`src/`)
+- Supabase Auth, PostgreSQL, private Storage, and Row Level Security
+- Supabase Edge Functions in TypeScript/Deno (`supabase/functions/`)
+- Modular storage providers for private Supabase Storage and two separate
+  Google Drive accounts
+- Node's built-in test runner through `tsx` for deterministic provider tests
+
+The repository also contains the earlier standard-library Python foundation in
+`server/`, `zenom/`, `run.py`, and the original Python tests. It is preserved
+because it was created before the stack correction, but it is not the supported
+application entry point. Use the React/Vite and Supabase paths below; do not
+start the legacy Python server as the product backend.
+
+## What is implemented now
+
+- Auth-aware React case workspace with explicit sign-in state.
+- Case creation through a protected Edge Function.
+- User-created incident and timeline records with uncertainty/certainty fields.
+- Original evidence upload through a protected Edge Function.
+- SHA-256 hashing before provider upload, stable Zenom evidence IDs, MIME/size
+  metadata, and separate original/derived-artifact boundaries.
+- Supabase PostgreSQL as canonical metadata source of truth.
+- Private `zenom-evidence` bucket policy scoped to the authenticated user's
+  first path segment.
+- Explicit provider selection among:
+  - `supabase_storage`
+  - `google_drive_pro`
+  - `google_drive_plus`
+- Independent account identifiers and quota models; no quota merging or silent
+  failover.
+- Google Drive API adapter using server-side bearer authorization only.
+- Explicit external-processing consent required for either Drive destination.
+- Idempotent object paths, duplicate detection, provider verification after
+  upload, retry states, deletion verification, and reconciliation states.
+- Visible provider/account/storage status in the UI and case record.
+- Deterministic mock tests for routing, authorization, upload verification,
+  duplicate handling, metadata failures, deletion, and private object paths.
+
+## Honest capability status
+
+The current workspace has no Supabase project URL, Auth users, database, or
+Google OAuth authorization configured. Therefore:
+
+- The frontend builds and runs, but case operations remain disabled until
+  Supabase is configured and a user signs in.
+- The Drive adapters are implemented and tested with mocks, but no live Drive
+  upload is claimed.
+- A Google AI Pro or AI Plus subscription is not treated as an API credential.
+  Each account requires separate supported Google Drive API authorization,
+  account identifier, folder policy, and server-side token handling.
+- No service-role key, refresh token, access token, client secret, or other
+  credential belongs in frontend code, database rows, logs, or this repository.
+- OCR, transcription, vision, embeddings, grounded generation, legal-source
+  ingestion, and citation validation remain later bounded phases. The prior
+  deterministic Python foundation has fixture retrieval tests, but it is not
+  wired into this React/Supabase product path.
+
+## Setup
+
+Requirements:
+
+- Node.js 20+ (Node 24 was used for the local checks)
+- A Supabase project for live case/evidence operations
+- Supabase CLI for applying migrations and deploying functions (not installed
+  in the current environment)
+
+Install frontend dependencies:
+
+```text
+npm install
+```
+
+Create `.env.local` for Vite using the public project values only:
+
+```text
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-public-anon-key
+```
+
+The anon key is expected in the browser. Never put a Supabase service-role key
+or provider credential in `VITE_*` variables.
+
+Apply the migration with an authorized Supabase CLI/session:
+
+```text
+supabase link --project-ref YOUR_PROJECT_REF
+supabase db push
+```
+
+The migration creates the canonical case, incident, timeline, storage-account,
+evidence, storage-object, upload-attempt, and private-bucket policy records.
+It also creates transactional RPCs for upload, failure, reconciliation, and
+deletion state transitions.
+
+Run the frontend locally:
+
+```text
+npm run dev
+```
+
+Open the printed localhost URL. The Vite dev server is configured for
+`127.0.0.1` by default.
+
+## Server-side provider configuration
+
+Set these as Supabase Edge Function secrets, not frontend environment values:
+
+```text
+SUPABASE_PROJECT_REF=your-project-ref
+ZENOM_WEB_ORIGIN=http://127.0.0.1:5173
+
+GOOGLE_DRIVE_PRO_ACCOUNT_ID=logical-pro-account-id
+GOOGLE_DRIVE_PRO_FOLDER_ID=authorized-folder-id
+GOOGLE_DRIVE_PRO_ACCESS_TOKEN=server-side-authorized-token
+
+GOOGLE_DRIVE_PLUS_ACCOUNT_ID=logical-plus-account-id
+GOOGLE_DRIVE_PLUS_FOLDER_ID=authorized-folder-id
+GOOGLE_DRIVE_PLUS_ACCESS_TOKEN=server-side-authorized-token
+```
+
+The current `EnvironmentDriveAuth` is intentionally small: it proves the
+adapter boundary and only enables a Drive route when a server-side authorized
+token is present. A production OAuth flow should replace it with a secure
+server-side token store and refresh flow. Tokens must never be returned by
+`storage-status` or written to ordinary logs.
+
+Deploy the functions with an authorized Supabase CLI/session:
+
+```text
+supabase functions deploy case-record
+supabase functions deploy evidence
+supabase functions deploy storage-status
+supabase functions deploy evidence-action
+```
+
+## Storage consistency model
+
+PostgreSQL is canonical. The provider object is not considered a successful
+upload until the following sequence succeeds:
+
+1. The authenticated user, case, incident, provider, account, filename, MIME,
+   size, and SHA-256 are recorded in a pending metadata state.
+2. The selected provider receives the original bytes at a stable evidence-scoped
+   object reference.
+3. The provider object is read back and its stored hash/size are verified.
+4. PostgreSQL is atomically marked `uploaded`.
+
+If provider upload succeeds but metadata cannot be committed, the API returns
+`reconciliation_required`, never `uploaded`. Retry and reconciliation can
+repair a verified pending object. A provider failure becomes `upload_failed`.
+Deletion similarly marks `deletion_pending`, deletes the selected provider
+object, verifies it is absent, and only then marks metadata `deleted`.
+
+The three destinations are intentionally not combined:
+
+| Provider ID | Account/quota model | Default privacy state |
+| --- | --- | --- |
+| `supabase_storage` | Supabase project quota | Private; no external-consent checkbox |
+| `google_drive_pro` | Independent Pro Drive account quota | Authorization and explicit per-upload consent required |
+| `google_drive_plus` | Independent Plus Drive account quota | Authorization and explicit per-upload consent required |
+
+No automatic fallback exists. A failed or unauthorized Google account does not
+reroute an upload to the other Google account or to Supabase.
+
+## Tests and checks
+
+Run storage-provider tests:
+
+```text
+npm test
+```
+
+Run the React production build:
+
+```text
+npm run build
+```
+
+The environment used for this implementation does not have `deno` or the
+Supabase CLI, so Edge Function typecheck/deployment and live provider calls
+could not be run here. The adapters are tested with synthetic data and mocks.
+
+The earlier standard-library tests remain runnable while the legacy foundation
+is preserved:
+
+```text
+python -m unittest discover -s tests -v
+```
+
+## Security and privacy boundaries
+
+- Evidence bytes are uploaded only after an authenticated Edge Function request.
+- The browser receives only the public Supabase URL/anon key.
+- The evidence bucket is private; no permanent public evidence URLs are made.
+- Provider and account selection is explicit and recorded in PostgreSQL.
+- Drive routes require explicit external-processing consent and server-side
+  authorization.
+- User evidence is not inserted into a legal corpus or used for model training
+  by this implementation.
+- Filename, MIME, and size validation occurs server-side; path traversal is
+  reduced to a safe basename.
+- Raw evidence is not written to routine operational logs.
+- The current storage adapter uses memory for upload bytes during one request;
+  durable encryption, retention controls, and a full OAuth token vault remain
+  deployment responsibilities.
+
+## Next bounded integrations
+
+1. Configure and verify Supabase Auth, RLS, migration, private bucket, and the
+   case/evidence vertical slice against a synthetic project.
+2. Replace `EnvironmentDriveAuth` with an audited OAuth authorization and secure
+   refresh-token store; verify Pro and Plus independently without real evidence.
+3. Add original-versus-derived artifact tables and real multimodal extractors,
+   preserving page/timestamp/offset provenance.
+4. Add governed authoritative legal-source ingestion, real embeddings, pgvector
+   dense retrieval, rank fusion, grounded generation, and strict citation
+   validation only when providers and corpus authorization are available.
+5. Add audit, retention, trusted-circle permissions, export review, and deletion
+   reconciliation before any external sharing workflow.
+
+## License status
+
+The repository still has no declared software license. Choose and add one
+before redistribution or lawful reuse of any external reference code.

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Zenom — local evidence workspace</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <div>
+        <p class="eyebrow">LOCAL-ONLY FOUNDATION</p>
+        <h1>Zenom</h1>
+        <p class="subtitle">Evidence-first normalization and retrieval without a model provider.</p>
+      </div>
+      <div id="health" class="health" role="status">Checking local capabilities…</div>
+    </header>
+
+    <main class="layout">
+      <section class="panel" aria-labelledby="source-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">01 / SOURCE</p>
+            <h2 id="source-heading">Add synthetic evidence</h2>
+          </div>
+          <span class="badge">memory only</span>
+        </div>
+        <p class="muted">Text is normalized and indexed in this process. Image, audio, PDF, and other document files are reported as needing an extractor; they are never interpreted here.</p>
+        <label for="source-name">Source name</label>
+        <input id="source-name" type="text" value="synthetic-note.txt" maxlength="240">
+        <label for="source-text">Text content</label>
+        <textarea id="source-text" rows="8" placeholder="Paste synthetic, non-sensitive source text here…"></textarea>
+        <div class="or-row"><span>or</span></div>
+        <label for="source-file">Choose a local file</label>
+        <input id="source-file" type="file" accept=".txt,.md,.json,.csv,.pdf,image/*,audio/*">
+        <button id="index-source" class="button primary" type="button">Normalize and index</button>
+        <button id="load-demo" class="button" type="button">Load synthetic fixture demo</button>
+        <p id="source-status" class="status" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="query-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">02 / QUERY</p>
+            <h2 id="query-heading">Search the local index</h2>
+          </div>
+          <span class="badge">lexical default</span>
+        </div>
+        <p class="muted">Queries run through deterministic safety triage. No answer generator is configured, so results are evidence-only and not legal or professional advice.</p>
+        <label for="query">Question or search terms</label>
+        <textarea id="query" rows="5" placeholder="Search the synthetic evidence…"></textarea>
+        <label for="top-k">Evidence count</label>
+        <input id="top-k" type="number" min="1" max="20" value="5">
+        <label for="fixture-query-vector">Optional fixture query vector (not a semantic embedding)</label>
+        <input id="fixture-query-vector" type="text" placeholder="Example: [1, 0] after loading the synthetic demo">
+        <button id="run-query" class="button primary" type="button">Run local query</button>
+        <p id="query-status" class="status" role="status"></p>
+      </section>
+      <section class="panel result-panel" aria-labelledby="citation-heading">
+        <p class="eyebrow">CITATION INTEGRITY / DEVELOPER CHECK</p>
+        <h2 id="citation-heading">Validate a structured candidate</h2>
+        <p class="muted">Paste an answer object with structured claims and exact source/chunk hashes. Validity checks provenance, not factual truth or legal correctness. No model generated this candidate.</p>
+        <label for="citation-payload">Citation validation request JSON</label>
+        <textarea id="citation-payload" rows="4" placeholder='{"answer":{"text":"","claims":[]},"chunk_ids":[]}'></textarea>
+        <button id="validate-citations" class="button primary" type="button">Validate citations locally</button>
+        <p id="citation-status" class="status" role="status"></p>
+      </section>
+
+      <section id="triage-panel" class="panel result-panel hidden" aria-labelledby="triage-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">SAFETY TRIAGE</p>
+            <h2 id="triage-heading">Routing decision</h2>
+          </div>
+          <span id="triage-decision" class="decision"></span>
+        </div>
+        <p id="triage-message" class="result-message"></p>
+        <p id="retrieval-status" class="muted"></p>
+      </section>
+
+      <section id="evidence-panel" class="panel result-panel hidden" aria-labelledby="evidence-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">03 / EVIDENCE</p>
+            <h2 id="evidence-heading">Retrieved chunks</h2>
+          </div>
+          <span class="badge">citation-ready provenance</span>
+        </div>
+        <div id="warnings" class="warnings"></div>
+        <div id="evidence-list" class="evidence-list"></div>
+      </section>
+    </main>
+
+    <footer>
+      <span>No outbound calls by default.</span>
+      <span>Fixture vectors are not production semantic retrieval.</span>
+    </footer>
+    <script src="/app.js"></script>
+  </body>
+</html>

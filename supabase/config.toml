@@ -1,0 +1,13 @@
+project_id = "zenom-local"
+
+[functions.case-record]
+verify_jwt = true
+
+[functions.evidence]
+verify_jwt = true
+
+[functions.storage-status]
+verify_jwt = true
+
+[functions.evidence-action]
+verify_jwt = true
