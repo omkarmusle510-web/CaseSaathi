@@ -1,7 +1,7 @@
 export const corsHeaders = {
   "Access-Control-Allow-Origin": Deno.env.get("ZENOM_WEB_ORIGIN") || "http://127.0.0.1:5173",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
 };
@@ -18,7 +18,10 @@ export function errorResponse(error: unknown): Response {
   const safeMessage = /token|secret|credential|authorization/i.test(message)
     ? "The configured provider authorization is unavailable or was rejected."
     : message;
-  const status = /authorization|authentication/i.test(message) ? 401 : /consent|not configured|disabled/i.test(message) ? 409 : 400;
+  const explicitStatus = typeof error === "object" && error !== null && "status" in error && typeof (error as { status?: unknown }).status === "number"
+    ? (error as { status: number }).status
+    : null;
+  const status = explicitStatus || (/authorization|authentication/i.test(message) ? 401 : /consent|not configured|disabled/i.test(message) ? 409 : 400);
   return json({ error: safeMessage }, status);
 }
 

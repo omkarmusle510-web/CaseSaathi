@@ -121,22 +121,47 @@ Set these as Supabase Edge Function secrets, not frontend environment values:
 
 ```text
 SUPABASE_PROJECT_REF=your-project-ref
+SUPABASE_SERVICE_ROLE_KEY=server-side-service-role-key
 ZENOM_WEB_ORIGIN=http://127.0.0.1:5173
 
-GOOGLE_DRIVE_PRO_ACCOUNT_ID=logical-pro-account-id
-GOOGLE_DRIVE_PRO_FOLDER_ID=authorized-folder-id
-GOOGLE_DRIVE_PRO_ACCESS_TOKEN=server-side-authorized-token
+# Optional because this is the registered product URI used by default. If set,
+# it must be exactly this value and must match SUPABASE_URL's project origin.
+GOOGLE_DRIVE_OAUTH_CALLBACK_URL=https://ekyqwuhszpcaqesfsqzn.supabase.co/functions/v1/google-drive-oauth-callback
+ZENOM_OAUTH_ENCRYPTION_KEY=base64url-encoded-32-byte-server-key
 
-GOOGLE_DRIVE_PLUS_ACCOUNT_ID=logical-plus-account-id
+GOOGLE_DRIVE_PRO_CLIENT_ID=server-side-google-oauth-client-id
+GOOGLE_DRIVE_PRO_CLIENT_SECRET=server-side-google-oauth-client-secret
+GOOGLE_DRIVE_PRO_FOLDER_ID=authorized-folder-id
+
+GOOGLE_DRIVE_PLUS_CLIENT_ID=server-side-google-oauth-client-id
+GOOGLE_DRIVE_PLUS_CLIENT_SECRET=server-side-google-oauth-client-secret
 GOOGLE_DRIVE_PLUS_FOLDER_ID=authorized-folder-id
-GOOGLE_DRIVE_PLUS_ACCESS_TOKEN=server-side-authorized-token
 ```
 
-The current `EnvironmentDriveAuth` is intentionally small: it proves the
-adapter boundary and only enables a Drive route when a server-side authorized
-token is present. A production OAuth flow should replace it with a secure
-server-side token store and refresh flow. Tokens must never be returned by
+The OAuth start function accepts only an active administrator, creates a
+short-lived single-use state, and sends the administrator to Google. The
+callback exchanges the code server-side, stores credential metadata separately
+from an AES-GCM encrypted refresh token, and keeps access tokens in memory only
+for the current Edge Function invocation. No static `*_ACCESS_TOKEN` values
+are read by the storage adapter. Tokens must never be returned by
 `storage-status` or written to ordinary logs.
+
+### Secure administrator bootstrap
+
+The migration creates `public.google_drive_admins` with no `anon` or
+`authenticated` table privileges and no self-service insert policy. After the
+first intended administrator signs up through Supabase Auth, an operator must
+call the one-time service-role-only bootstrap RPC with that user's UUID:
+
+```sql
+select public.zenom_bootstrap_google_drive_admin('AUTH_USER_UUID_FROM_THE_AUTH_USERS_TABLE');
+```
+
+The RPC rejects ordinary authenticated callers and closes permanently after the
+first administrator row exists. Do not expose the service-role key or run this
+bootstrap through the browser.
+Deactivating the row blocks new authorization starts and causes an already
+issued callback state to be rejected before the code exchange.
 
 Deploy the functions with an authorized Supabase CLI/session:
 
@@ -145,6 +170,9 @@ supabase functions deploy case-record
 supabase functions deploy evidence
 supabase functions deploy storage-status
 supabase functions deploy evidence-action
+supabase functions deploy google-drive-oauth-start
+supabase functions deploy google-drive-oauth-callback
+supabase functions deploy evidence-access
 ```
 
 ## Storage consistency model
@@ -178,7 +206,7 @@ reroute an upload to the other Google account or to Supabase.
 
 ## Tests and checks
 
-Run storage-provider tests:
+Run storage-provider and OAuth backend tests:
 
 ```text
 npm test
@@ -192,7 +220,11 @@ npm run build
 
 The environment used for this implementation does not have `deno` or the
 Supabase CLI, so Edge Function typecheck/deployment and live provider calls
-could not be run here. The adapters are tested with synthetic data and mocks.
+could not be run here. The storage and OAuth primitives are tested with
+synthetic data and deterministic mocks; a live Google authorization, token
+refresh, Drive upload, duplicate lookup, deletion, and reconciliation still
+require a configured Supabase project and must be verified without real user
+evidence first.
 
 The earlier standard-library tests remain runnable while the legacy foundation
 is preserved:
@@ -208,7 +240,14 @@ python -m unittest discover -s tests -v
 - The evidence bucket is private; no permanent public evidence URLs are made.
 - Provider and account selection is explicit and recorded in PostgreSQL.
 - Drive routes require explicit external-processing consent and server-side
-  authorization.
+  authorization. Central Drive authorization additionally requires an active
+  administrator and a server-side OAuth credential.
+- OAuth state is hashed, short-lived, single-use, and never returned by the
+  callback. Credential metadata and encrypted refresh-token material are
+  separate RLS-protected tables; browser/session roles have no direct access.
+- Authorized evidence retrieval is served through the protected
+  `evidence-access` function and rechecks the provider bytes against the
+  canonical SHA-256 and size before returning them.
 - User evidence is not inserted into a legal corpus or used for model training
   by this implementation.
 - Filename, MIME, and size validation occurs server-side; path traversal is
@@ -220,11 +259,11 @@ python -m unittest discover -s tests -v
 
 ## Next bounded integrations
 
-1. Configure and verify Supabase Auth, RLS, migration, private bucket, and the
-   case/evidence vertical slice against a synthetic project.
-2. Replace `EnvironmentDriveAuth` with an audited OAuth authorization and secure
-   refresh-token store; verify Pro and Plus independently without real evidence.
-3. Add original-versus-derived artifact tables and real multimodal extractors,
+1. Apply and verify the OAuth/admin/retrieval migrations and Edge Functions in a
+   synthetic Supabase project; no live deployment has been performed here.
+2. Complete the operator-controlled Google OAuth bootstrap and verify Pro and
+   Plus independently without real evidence.
+3. Add original-versus-derived artifact processing and real multimodal extractors,
    preserving page/timestamp/offset provenance.
 4. Add governed authoritative legal-source ingestion, real embeddings, pgvector
    dense retrieval, rank fusion, grounded generation, and strict citation

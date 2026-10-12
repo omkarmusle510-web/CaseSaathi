@@ -44,6 +44,10 @@ class FakeProvider implements StorageProvider {
     this.objects.set(object.objectRef, object); return object;
   }
   async stat(objectRef: string): Promise<ProviderObject | null> { return this.objects.get(objectRef) || null; }
+  async download(objectRef: string) {
+    if (!this.objects.has(objectRef)) throw new StorageError("synthetic object missing", "SYNTHETIC_OBJECT_NOT_FOUND");
+    return { body: new TextEncoder().encode("synthetic data"), mimeType: "text/plain" };
+  }
   async delete(objectRef: string): Promise<void> { if (this.failDelete) throw new StorageError("synthetic delete failure", "SYNTHETIC_DELETE_FAILED", true); this.objects.delete(objectRef); }
 }
 
@@ -145,6 +149,34 @@ test("delete verifies provider absence before marking canonical metadata deleted
   assert.equal(provider.objects.size, 0);
 });
 
+test("evidence retrieval rechecks provider bytes against canonical hash and size", async () => {
+  const content = new TextEncoder().encode("synthetic data");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", content)), (value) => value.toString(16).padStart(2, "0")).join("");
+  const input = { ...baseInput(), sizeBytes: content.byteLength, sha256: digest, content };
+  const provider = new FakeProvider("supabase_storage");
+  const metadata = new FakeMetadata();
+  const operation = new StorageOrchestrator(routerFor(provider), metadata);
+  await operation.upload(input);
+  const retrieved = await operation.download(input.evidenceId);
+  assert.equal(new TextDecoder().decode(retrieved.body), "synthetic data");
+  assert.equal(retrieved.filename, input.filename);
+  metadata.records.get(input.evidenceId)!.sha256 = "f".repeat(64);
+  await assert.rejects(operation.download(input.evidenceId), /integrity verification/);
+});
+
+test("reconciliation verifies provider content and repairs or marks canonical metadata", async () => {
+  const provider = new FakeProvider("supabase_storage");
+  const metadata = new FakeMetadata();
+  const operation = new StorageOrchestrator(routerFor(provider), metadata);
+  await operation.upload(baseInput());
+  metadata.records.get(baseInput().evidenceId)!.status = "reconciliation_required";
+  assert.equal(await operation.reconcile(baseInput().evidenceId), "repaired");
+  assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "uploaded");
+  provider.objects.clear();
+  assert.equal(await operation.reconcile(baseInput().evidenceId), "missing");
+  assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "reconciliation_required");
+});
+
 test("unauthorized Drive adapters are honest without credentials", async () => {
   const provider = new GoogleDriveAdapter({ providerId: "google_drive_plus", accountId: "plus-synthetic-account", auth: new UnavailableDriveAuth("synthetic OAuth missing") });
   const status = await provider.capabilities();
@@ -156,6 +188,7 @@ test("Supabase adapter uses a private, non-overwriting, evidence-scoped object p
   const objects = new Map<string, { name: string; metadata: Record<string, unknown> }>();
   const bucket = {
     async list(folder: string) { return { data: Array.from(objects.entries()).filter(([path]) => path.startsWith(folder ? `${folder}/` : "")).map(([path, item]) => ({ name: path.split("/").pop()!, metadata: item.metadata })), error: null }; },
+    async download(path: string) { const item = objects.get(path); return { data: item ? new Blob(["synthetic data"], { type: "text/plain" }) : null, error: item ? null : { message: "missing" } }; },
     async upload(path: string, _body: Blob, options: { metadata: Record<string, string> }) { objects.set(path, { name: path.split("/").pop()!, metadata: { ...options.metadata, size: baseInput().sizeBytes, mimetype: baseInput().mimeType } }); return { data: {}, error: null }; },
     async remove(paths: string[]) { paths.forEach((path) => objects.delete(path)); return { data: {}, error: null }; },
     async createSignedUrl(path: string) { return { data: { signedUrl: `https://private.example/${encodeURIComponent(path)}` }, error: null }; },

@@ -77,7 +77,7 @@ export class SupabaseMetadataRepository implements StorageMetadataRepository {
   }
 
   async get(evidenceId: string): Promise<EvidenceStorageMetadata | null> {
-    const { data, error } = await this.db.from("evidence_storage_objects").select("*").eq("evidence_id", evidenceId).maybeSingle();
+    const { data, error } = await this.db.from("evidence").select("evidence_id,owner_id,case_id,incident_id,original_filename,mime_type,size_bytes,sha256,storage_status,evidence_storage_objects(storage_provider_id,storage_account_id,provider_object_ref,provider_object_version)").eq("evidence_id", evidenceId).maybeSingle();
     if (error) throw new StorageError("Canonical evidence metadata lookup failed.", "METADATA_LOOKUP_FAILED", true);
     return data ? toRecord(data as Record<string, unknown>) : null;
   }
@@ -90,6 +90,10 @@ export class SupabaseMetadataRepository implements StorageMetadataRepository {
 }
 
 function toRecord(row: Record<string, unknown>): EvidenceStorageMetadata {
+  const nested = Array.isArray(row.evidence_storage_objects)
+    ? row.evidence_storage_objects[0]
+    : row.evidence_storage_objects;
+  const object = nested && typeof nested === "object" ? nested as Record<string, unknown> : row;
   return {
     evidenceId: String(row.evidence_id),
     userId: String(row.owner_id),
@@ -99,9 +103,9 @@ function toRecord(row: Record<string, unknown>): EvidenceStorageMetadata {
     mimeType: String(row.mime_type),
     sizeBytes: Number(row.size_bytes),
     sha256: String(row.sha256),
-    providerId: String(row.storage_provider_id) as EvidenceStorageMetadata["providerId"],
-    accountId: String(row.storage_account_id),
-    objectRef: String(row.provider_object_ref),
+    providerId: String(object.storage_provider_id) as EvidenceStorageMetadata["providerId"],
+    accountId: String(object.storage_account_id),
+    objectRef: String(object.provider_object_ref),
     status: String(row.storage_status) as EvidenceStorageMetadata["status"],
   };
 }

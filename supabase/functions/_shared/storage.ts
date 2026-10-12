@@ -55,6 +55,11 @@ export type ProviderObject = {
   version?: string | null;
 };
 
+export type ProviderDownload = {
+  body: Uint8Array;
+  mimeType: string;
+};
+
 export type StorageOperationResult = {
   status: "uploaded" | "already_exists" | "reconciliation_required";
   evidenceId: string;
@@ -90,6 +95,7 @@ export interface StorageProvider {
   objectRefFor(input: EvidenceUploadInput): string;
   upload(input: EvidenceUploadInput): Promise<ProviderObject>;
   stat(objectRef: string): Promise<ProviderObject | null>;
+  download(objectRef: string): Promise<ProviderDownload>;
   delete(objectRef: string): Promise<void>;
   authorizedAccess?(objectRef: string, expiresInSeconds: number): Promise<string>;
 }
@@ -320,6 +326,23 @@ export class StorageOrchestrator {
     }
   }
 
+  async download(evidenceId: string): Promise<{ body: Uint8Array; filename: string; mimeType: string; sizeBytes: number }> {
+    const record = await this.metadata.get(evidenceId);
+    if (!record) throw new StorageError("Evidence metadata was not found.", "EVIDENCE_NOT_FOUND");
+    const provider = this.router.get(record.providerId);
+    const downloaded = await provider.download(record.objectRef);
+    const digest = await sha256Hex(downloaded.body);
+    if (downloaded.body.byteLength !== record.sizeBytes || digest !== record.sha256) {
+      throw new StorageError("The provider object failed evidence integrity verification during retrieval.", "DOWNLOAD_VERIFICATION_FAILED", true);
+    }
+    return {
+      body: downloaded.body,
+      filename: record.filename,
+      mimeType: downloaded.mimeType || record.mimeType,
+      sizeBytes: downloaded.body.byteLength,
+    };
+  }
+
   async reconcile(evidenceId: string): Promise<"consistent" | "missing" | "repaired"> {
     const record = await this.metadata.get(evidenceId);
     if (!record) throw new StorageError("Evidence metadata was not found.", "EVIDENCE_NOT_FOUND");
@@ -348,6 +371,11 @@ function asStorageError(error: unknown, fallbackCode: string): StorageError {
   return new StorageError("The storage provider operation failed.", fallbackCode, true);
 }
 
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
 function safeFilename(filename: string): string {
   const base = filename.replace(/\\/g, "/").split("/").pop() || "evidence.bin";
   const sanitized = base.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180);
@@ -357,6 +385,7 @@ function safeFilename(filename: string): string {
 export type SupabaseStorageBucket = {
   upload(path: string, body: Blob, options: { contentType: string; upsert: false; metadata: Record<string, string> }): Promise<{ data: unknown; error: { message: string } | null }>;
   list(path: string, options?: { limit?: number; search?: string }): Promise<{ data: Array<{ name: string; metadata?: Record<string, unknown> }> | null; error: { message: string } | null }>;
+  download(path: string): Promise<{ data: Blob | null; error: { message: string } | null }>;
   remove(paths: string[]): Promise<{ data: unknown; error: { message: string } | null }>;
   createSignedUrl(path: string, expiresIn: number): Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>;
 };
@@ -407,6 +436,12 @@ export class SupabaseStorageAdapter implements StorageProvider {
     if (!item) return null;
     const metadata = item.metadata || {};
     return { providerId: this.id, accountId: this.accountId, objectRef, sizeBytes: Number(metadata.size ?? metadata.sizeBytes ?? 0), mimeType: String(metadata.mimetype ?? metadata.mimeType ?? "application/octet-stream"), sha256: String(metadata.zenomSha256 ?? ""), version: String(metadata.etag ?? "") };
+  }
+
+  async download(objectRef: string): Promise<ProviderDownload> {
+    const { data, error } = await this.bucket.download(objectRef);
+    if (error || !data) throw new StorageError("Supabase evidence retrieval failed.", "SUPABASE_DOWNLOAD_FAILED", true);
+    return { body: new Uint8Array(await data.arrayBuffer()), mimeType: data.type || "application/octet-stream" };
   }
 
   async delete(objectRef: string): Promise<void> {
@@ -507,6 +542,15 @@ export class GoogleDriveAdapter implements StorageProvider {
     if (response.status === 404) return null;
     if (!response.ok) throw new StorageError("Google Drive metadata lookup failed.", "DRIVE_STAT_FAILED", true);
     return this.toObject(await response.json() as DriveFile, "");
+  }
+
+  async download(objectRef: string): Promise<ProviderDownload> {
+    const fileId = objectRef.split(":").pop();
+    if (!fileId || objectRef.split(":")[1] !== this.id) throw new StorageError("Object does not belong to this Drive account.", "OBJECT_ACCOUNT_MISMATCH");
+    const response = await this.request(`/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, { method: "GET" });
+    if (response.status === 404) throw new StorageError("Google Drive evidence object was not found.", "DRIVE_OBJECT_NOT_FOUND");
+    if (!response.ok) throw new StorageError("Google Drive evidence retrieval failed.", "DRIVE_DOWNLOAD_FAILED", true);
+    return { body: new Uint8Array(await response.arrayBuffer()), mimeType: response.headers.get("content-type") || "application/octet-stream" };
   }
 
   async delete(objectRef: string): Promise<void> {

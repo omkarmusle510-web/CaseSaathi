@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { GoogleDriveAdapter, SupabaseStorageAdapter, StorageRouter, type DriveAuth, type StorageRoute, type StorageProvider, type SupabaseStorageBucket } from "./storage.ts";
+import { GoogleDriveAdapter, SupabaseStorageAdapter, StorageRouter, UnavailableDriveAuth, type StorageRoute, type StorageProvider, type SupabaseStorageBucket } from "./storage.ts";
+import { DatabaseDriveAuth, SupabaseDriveCredentialStore } from "./drive-auth.ts";
+import { OAuthError, type AdministratorAuthorizer, type GoogleDriveProvider } from "./oauth.ts";
 
 export type AuthenticatedContext = { userId: string; client: SupabaseClient };
 
@@ -16,37 +18,61 @@ export async function authenticatedContext(request: Request): Promise<Authentica
   return { userId: data.user.id, client };
 }
 
-class EnvironmentDriveAuth implements DriveAuth {
-  constructor(private readonly tokenEnvName: string, private readonly accountId: string) {}
+export function serviceClient(): SupabaseClient {
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceRoleKey) throw new OAuthError("Google Drive OAuth backend is pending server-side configuration.", "OAUTH_CONFIGURATION_PENDING", 503);
+  return createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+}
 
-  async status() {
-    const token = Deno.env.get(this.tokenEnvName);
-    if (!token) return { authorized: false, reason: `${this.tokenEnvName} is not configured; explicit Google OAuth authorization is pending.` };
-    return { authorized: true };
-  }
+export function googleDriveAdministrator(client: SupabaseClient): AdministratorAuthorizer {
+  return {
+    async isAdministrator(userId: string): Promise<boolean> {
+      const { data, error } = await client.rpc("zenom_google_drive_is_admin", { p_user_id: userId });
+      if (error) throw new OAuthError("Administrator authorization could not be verified.", "ADMIN_AUTHORIZATION_UNAVAILABLE", 503);
+      return data === true;
+    },
+  };
+}
 
-  async accessToken() {
-    const token = Deno.env.get(this.tokenEnvName);
-    if (!token) throw new Error(`Explicit authorization is required for ${this.accountId}.`);
-    return token;
+type DriveSetup = {
+  auth: DatabaseDriveAuth | UnavailableDriveAuth;
+  accountId: string;
+  folderId?: string;
+};
+
+async function driveSetup(provider: GoogleDriveProvider, folderEnvName: string): Promise<DriveSetup> {
+  const pendingAccountId = `pending:${provider}`;
+  try {
+    const credentials = new SupabaseDriveCredentialStore(serviceClient() as any);
+    const auth = new DatabaseDriveAuth(provider, credentials, (name) => Deno.env.get(name));
+    return { auth, accountId: await auth.accountIdentifier(), folderId: Deno.env.get(folderEnvName) || undefined };
+  } catch {
+    return {
+      auth: new UnavailableDriveAuth("Google Drive OAuth backend is pending server-side configuration."),
+      accountId: pendingAccountId,
+      folderId: Deno.env.get(folderEnvName) || undefined,
+    };
   }
 }
 
 export async function storageContext(client: SupabaseClient): Promise<{ router: StorageRouter; providers: StorageProvider[]; routes: StorageRoute[] }> {
   const bucket = client.storage.from("zenom-evidence") as unknown as SupabaseStorageBucket;
-  const supabaseAccount = Deno.env.get("SUPABASE_PROJECT_REF") || "supabase-project";
+  const supabaseAccount = Deno.env.get("SUPABASE_PROJECT_REF") || "pending:supabase_storage";
   const supabaseProvider = new SupabaseStorageAdapter(bucket, "zenom-evidence", supabaseAccount);
-  const proAccount = Deno.env.get("GOOGLE_DRIVE_PRO_ACCOUNT_ID") || "google-drive-pro-account-not-configured";
-  const plusAccount = Deno.env.get("GOOGLE_DRIVE_PLUS_ACCOUNT_ID") || "google-drive-plus-account-not-configured";
-  const pro = new GoogleDriveAdapter({ providerId: "google_drive_pro", accountId: proAccount, folderId: Deno.env.get("GOOGLE_DRIVE_PRO_FOLDER_ID"), auth: new EnvironmentDriveAuth("GOOGLE_DRIVE_PRO_ACCESS_TOKEN", proAccount) });
-  const plus = new GoogleDriveAdapter({ providerId: "google_drive_plus", accountId: plusAccount, folderId: Deno.env.get("GOOGLE_DRIVE_PLUS_FOLDER_ID"), auth: new EnvironmentDriveAuth("GOOGLE_DRIVE_PLUS_ACCESS_TOKEN", plusAccount) });
+  const [proSetup, plusSetup] = await Promise.all([
+    driveSetup("google_drive_pro", "GOOGLE_DRIVE_PRO_FOLDER_ID"),
+    driveSetup("google_drive_plus", "GOOGLE_DRIVE_PLUS_FOLDER_ID"),
+  ]);
+  const pro = new GoogleDriveAdapter({ providerId: "google_drive_pro", accountId: proSetup.accountId, folderId: proSetup.folderId, auth: proSetup.auth });
+  const plus = new GoogleDriveAdapter({ providerId: "google_drive_plus", accountId: plusSetup.accountId, folderId: plusSetup.folderId, auth: plusSetup.auth });
   const providers = [supabaseProvider, pro, plus];
   const proStatus = await pro.capabilities();
   const plusStatus = await plus.capabilities();
   const routes: StorageRoute[] = [
     { providerId: "supabase_storage", accountId: supabaseAccount, enabled: true, authorized: true, requiresExternalConsent: false, privacyPolicyId: "private-supabase-evidence" },
-    { providerId: "google_drive_pro", accountId: proAccount, enabled: true, authorized: proStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
-    { providerId: "google_drive_plus", accountId: plusAccount, enabled: true, authorized: plusStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
+    { providerId: "google_drive_pro", accountId: proSetup.accountId, enabled: true, authorized: proStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
+    { providerId: "google_drive_plus", accountId: plusSetup.accountId, enabled: true, authorized: plusStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
   ];
   return { router: new StorageRouter(providers, routes), providers, routes };
 }
