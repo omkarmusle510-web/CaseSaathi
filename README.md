@@ -48,6 +48,9 @@ start the legacy Python server as the product backend.
   upload, retry states, deletion verification, and reconciliation states.
 - Visible case-wide storage status, retrieval/delete/reconciliation actions, and
   administrator-only central provider controls.
+- Bounded Legal Navigator path with official-source retrieval, reproducible
+  extraction/chunking, source verification, citation metadata, and a protected
+  Supabase Edge Function. It does not ingest user evidence.
 - Deterministic mock tests for routing, authorization, upload verification,
   duplicate handling, metadata failures, deletion, and private object paths.
 
@@ -65,10 +68,10 @@ Google OAuth authorization configured. Therefore:
   account identifier, folder policy, and server-side token handling.
 - No service-role key, refresh token, access token, client secret, or other
   credential belongs in frontend code, database rows, logs, or this repository.
-- OCR, transcription, vision, embeddings, grounded generation, legal-source
-  ingestion, and citation validation remain later bounded phases. The prior
-  deterministic Python foundation has fixture retrieval tests, but it is not
-  wired into this React/Supabase product path.
+- OCR, transcription, vision, and multimodal extraction remain later bounded
+  phases. The Legal Navigator ingestion and retrieval path is implemented, but
+  no live Supabase index, embedding provider, or generated legal answer is
+  claimed until the deployment secrets and database are configured.
 
 ## Setup
 
@@ -181,6 +184,7 @@ supabase functions deploy google-drive-admin
 supabase functions deploy google-drive-oauth-start
 supabase functions deploy google-drive-oauth-callback
 supabase functions deploy evidence-access
+supabase functions deploy legal-navigator
 ```
 
 ## Storage consistency model
@@ -275,9 +279,10 @@ python -m unittest discover -s tests -v
    Plus independently without real evidence.
 3. Add original-versus-derived artifact processing and real multimodal extractors,
    preserving page/timestamp/offset provenance.
-4. Add governed authoritative legal-source ingestion, real embeddings, pgvector
-   dense retrieval, rank fusion, grounded generation, and strict citation
-   validation only when providers and corpus authorization are available.
+4. Apply the legal knowledge migration, run the governed authoritative
+   ingestion with configured server-side credentials, then verify embeddings,
+   pgvector dense retrieval, rank fusion, grounded generation, and strict
+   citation validation in a synthetic Supabase project.
 5. Add audit, retention, trusted-circle permissions, export review, and deletion
    reconciliation before any external sharing workflow.
 

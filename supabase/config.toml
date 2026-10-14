@@ -15,6 +15,9 @@ verify_jwt = true
 [functions.evidence-access]
 verify_jwt = true
 
+[functions.legal-navigator]
+verify_jwt = true
+
 [functions.google-drive-oauth-start]
 verify_jwt = true
 

@@ -9,3 +9,7 @@ dist/
 *.sqlite3
 data/runtime/
 .supabase/
+knowledge/raw/
+knowledge/extracted/
+knowledge/manifest.json
+.opencode/omnirush/inbox/

@@ -73,6 +73,10 @@ export async function getStorageStatus() {
   return invokeEdgeFunction("storage-status", { action: "status" });
 }
 
+export async function askLegalNavigator({ query, jurisdiction = "", topic = "", topK = 6 }) {
+  return invokeEdgeFunction("legal-navigator", { query, jurisdiction, topic, topK });
+}
+
 export async function deleteEvidence(evidenceId) {
   return invokeEdgeFunction("evidence-action", { action: "delete", evidenceId });
 }
