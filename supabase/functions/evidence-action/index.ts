@@ -17,6 +17,15 @@ Deno.serve(async (request) => {
       return json({ evidenceId: body.evidenceId, status: "deleted", message: "Provider object absence and canonical deletion state were verified." });
     }
     const status = await operation.reconcile(body.evidenceId);
-    return json({ evidenceId: body.evidenceId, status, message: status === "consistent" ? "Provider and canonical metadata are consistent." : "Reconciliation found a missing or repaired provider object." });
+    const message = status === "consistent"
+      ? "Provider bytes and canonical metadata are consistent."
+      : status === "repaired"
+        ? "The provider object was verified and canonical metadata was repaired."
+        : status === "missing"
+          ? "The provider object is missing; canonical metadata remains flagged for review."
+          : status === "mismatch"
+            ? "The provider object bytes do not match the canonical SHA-256 or size."
+            : "The provider could not be verified; canonical metadata remains flagged for review.";
+    return json({ evidenceId: body.evidenceId, status, message });
   } catch (error) { return errorResponse(error); }
 });

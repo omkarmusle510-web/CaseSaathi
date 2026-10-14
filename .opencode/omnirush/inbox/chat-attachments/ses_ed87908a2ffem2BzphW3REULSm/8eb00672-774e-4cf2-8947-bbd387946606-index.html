@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>Zenom — Private incident workspace</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <a class="brand" href="#dashboard" data-route="dashboard" aria-label="Zenom dashboard">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="brand-name">zenom</span>
+      </a>
+      <div class="workspace-label">PRIVATE WORKSPACE</div>
+      <nav class="primary-nav" id="primaryNav"></nav>
+      <div class="sidebar-bottom">
+        <div class="privacy-note"><span class="privacy-dot"></span><span><strong>Private by default</strong><small>Demo workspace</small></span></div>
+        <button class="nav-link settings-link" data-route="settings" type="button"><span class="nav-icon" data-icon="settings"></span><span>Settings & privacy</span></button>
+        <button class="nav-link admin-shortcut" data-route="admin" type="button"><span class="nav-icon" data-icon="shield"></span><span>Admin preview</span><span class="tiny-demo">DEMO</span></button>
+      </div>
+    </aside>
+
+    <div class="mobile-topbar"><a class="brand" href="#dashboard" data-route="dashboard"><span class="brand-mark"><span></span><span></span><span></span></span><span class="brand-name">zenom</span></a><button class="icon-button" data-action="toggle-discreet" aria-label="Toggle discreet mode" title="Toggle discreet mode"><span data-icon="eye-off"></span></button></div>
+    <main class="main-area" id="mainArea" tabindex="-1">
+      <header class="topbar">
+        <div class="breadcrumbs"><span class="breadcrumb-root">Workspace</span><span class="crumb-sep">/</span><span id="currentSection">Dashboard</span></div>
+        <div class="topbar-actions">
+          <span class="prototype-label"><span></span> INTERACTIVE PROTOTYPE</span>
+          <button class="quiet-button discreet-toggle" data-action="toggle-discreet"><span data-icon="eye-off"></span><span id="discreetLabel">Discreet mode</span></button>
+          <button class="exit-button" data-action="quick-exit"><span data-icon="arrow-up-right"></span><span>Quick exit</span></button>
+        </div>
+      </header>
+      <section class="page-content" id="pageContent" aria-live="polite"></section>
+    </main>
+    <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation"></nav>
+  </div>
+
+  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="modalContent"></section>
+  </div>
+  <input id="filePicker" type="file" multiple hidden>
+  <script src="app.js"></script>
+</body>
+</html>

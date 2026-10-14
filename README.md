@@ -27,7 +27,8 @@ start the legacy Python server as the product backend.
 
 ## What is implemented now
 
-- Auth-aware React case workspace with explicit sign-in state.
+- Auth-aware React case workspace with five functional primary pages: Dashboard,
+  Evidence Vault, 02 — Incident Timeline, Zenom SafePath, and Complaint Builder.
 - Case creation through a protected Edge Function.
 - User-created incident and timeline records with uncertainty/certainty fields.
 - Original evidence upload through a protected Edge Function.
@@ -36,17 +37,17 @@ start the legacy Python server as the product backend.
 - Supabase PostgreSQL as canonical metadata source of truth.
 - Private `zenom-evidence` bucket policy scoped to the authenticated user's
   first path segment.
-- Explicit provider selection among:
-  - `supabase_storage`
-  - `google_drive_pro`
-  - `google_drive_plus`
+- Private Zenom Storage as the backend-controlled default destination. External
+  Drive routing is unavailable unless an explicit server policy enables one
+  approved account and the user consents for that upload.
 - Independent account identifiers and quota models; no quota merging or silent
   failover.
 - Google Drive API adapter using server-side bearer authorization only.
 - Explicit external-processing consent required for either Drive destination.
 - Idempotent object paths, duplicate detection, provider verification after
   upload, retry states, deletion verification, and reconciliation states.
-- Visible provider/account/storage status in the UI and case record.
+- Visible case-wide storage status, retrieval/delete/reconciliation actions, and
+  administrator-only central provider controls.
 - Deterministic mock tests for routing, authorization, upload verification,
   duplicate handling, metadata failures, deletion, and private object paths.
 
@@ -101,6 +102,10 @@ supabase link --project-ref YOUR_PROJECT_REF
 supabase db push
 ```
 
+The forward workflow hardening migration is `202610130004_case_workflow_hardening.sql`.
+It strengthens case/incident/evidence ownership checks, preserves evidence IDs
+across matching retries, and adds administrator-only Drive disconnect handling.
+
 The migration creates the canonical case, incident, timeline, storage-account,
 evidence, storage-object, upload-attempt, and private-bucket policy records.
 It also creates transactional RPCs for upload, failure, reconciliation, and
@@ -123,6 +128,8 @@ Set these as Supabase Edge Function secrets, not frontend environment values:
 SUPABASE_PROJECT_REF=your-project-ref
 SUPABASE_SERVICE_ROLE_KEY=server-side-service-role-key
 ZENOM_WEB_ORIGIN=http://127.0.0.1:5173
+ZENOM_ENABLE_EXTERNAL_STORAGE=false
+ZENOM_EXTERNAL_STORAGE_PROVIDER=google_drive_pro
 
 # Optional because this is the registered product URI used by default. If set,
 # it must be exactly this value and must match SUPABASE_URL's project origin.
@@ -170,6 +177,7 @@ supabase functions deploy case-record
 supabase functions deploy evidence
 supabase functions deploy storage-status
 supabase functions deploy evidence-action
+supabase functions deploy google-drive-admin
 supabase functions deploy google-drive-oauth-start
 supabase functions deploy google-drive-oauth-callback
 supabase functions deploy evidence-access
@@ -184,7 +192,8 @@ upload until the following sequence succeeds:
    size, and SHA-256 are recorded in a pending metadata state.
 2. The selected provider receives the original bytes at a stable evidence-scoped
    object reference.
-3. The provider object is read back and its stored hash/size are verified.
+3. The provider object bytes are read back and hashed; the actual byte length
+   and SHA-256 are compared with the canonical upload bytes.
 4. PostgreSQL is atomically marked `uploaded`.
 
 If provider upload succeeds but metadata cannot be committed, the API returns
@@ -198,8 +207,8 @@ The three destinations are intentionally not combined:
 | Provider ID | Account/quota model | Default privacy state |
 | --- | --- | --- |
 | `supabase_storage` | Supabase project quota | Private; no external-consent checkbox |
-| `google_drive_pro` | Independent Pro Drive account quota | Authorization and explicit per-upload consent required |
-| `google_drive_plus` | Independent Plus Drive account quota | Authorization and explicit per-upload consent required |
+| `google_drive_pro` | Independent Pro Drive account quota | Disabled unless server policy enables it; explicit per-upload consent required |
+| `google_drive_plus` | Independent Plus Drive account quota | Disabled unless server policy enables it; explicit per-upload consent required |
 
 No automatic fallback exists. A failed or unauthorized Google account does not
 reroute an upload to the other Google account or to Supabase.
@@ -238,10 +247,11 @@ python -m unittest discover -s tests -v
 - Evidence bytes are uploaded only after an authenticated Edge Function request.
 - The browser receives only the public Supabase URL/anon key.
 - The evidence bucket is private; no permanent public evidence URLs are made.
-- Provider and account selection is explicit and recorded in PostgreSQL.
+- Private storage routing is selected by backend policy and recorded in
+  PostgreSQL. Users cannot choose an arbitrary provider from the browser.
 - Drive routes require explicit external-processing consent and server-side
-  authorization. Central Drive authorization additionally requires an active
-  administrator and a server-side OAuth credential.
+  policy authorization. Central Drive authorization additionally requires an
+  active administrator and a server-side OAuth credential.
 - OAuth state is hashed, short-lived, single-use, and never returned by the
   callback. Credential metadata and encrypted refresh-token material are
   separate RLS-protected tables; browser/session roles have no direct access.

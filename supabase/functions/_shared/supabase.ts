@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { GoogleDriveAdapter, SupabaseStorageAdapter, StorageRouter, UnavailableDriveAuth, type StorageRoute, type StorageProvider, type SupabaseStorageBucket } from "./storage.ts";
+import { GoogleDriveAdapter, SupabaseStorageAdapter, StorageRouter, UnavailableDriveAuth, type StorageRoute, type StorageProvider, type SupabaseStorageBucket, type StorageRoutingPolicy } from "./storage.ts";
 import { DatabaseDriveAuth, SupabaseDriveCredentialStore } from "./drive-auth.ts";
 import { OAuthError, type AdministratorAuthorizer, type GoogleDriveProvider } from "./oauth.ts";
 
@@ -56,7 +56,12 @@ async function driveSetup(provider: GoogleDriveProvider, folderEnvName: string):
   }
 }
 
-export async function storageContext(client: SupabaseClient): Promise<{ router: StorageRouter; providers: StorageProvider[]; routes: StorageRoute[] }> {
+function externalProviderFromEnvironment(): StorageRoutingPolicy["externalProviderId"] {
+  const configured = Deno.env.get("ZENOM_EXTERNAL_STORAGE_PROVIDER");
+  return configured === "google_drive_pro" || configured === "google_drive_plus" ? configured : null;
+}
+
+export async function storageContext(client: SupabaseClient): Promise<{ router: StorageRouter; providers: StorageProvider[]; routes: StorageRoute[]; policy: StorageRoutingPolicy }> {
   const bucket = client.storage.from("zenom-evidence") as unknown as SupabaseStorageBucket;
   const supabaseAccount = Deno.env.get("SUPABASE_PROJECT_REF") || "pending:supabase_storage";
   const supabaseProvider = new SupabaseStorageAdapter(bucket, "zenom-evidence", supabaseAccount);
@@ -67,12 +72,21 @@ export async function storageContext(client: SupabaseClient): Promise<{ router: 
   const pro = new GoogleDriveAdapter({ providerId: "google_drive_pro", accountId: proSetup.accountId, folderId: proSetup.folderId, auth: proSetup.auth });
   const plus = new GoogleDriveAdapter({ providerId: "google_drive_plus", accountId: plusSetup.accountId, folderId: plusSetup.folderId, auth: plusSetup.auth });
   const providers = [supabaseProvider, pro, plus];
+  const externalProviderId = externalProviderFromEnvironment();
+  const externalEnabled = Deno.env.get("ZENOM_ENABLE_EXTERNAL_STORAGE") === "true" && externalProviderId !== null;
   const proStatus = await pro.capabilities();
   const plusStatus = await plus.capabilities();
   const routes: StorageRoute[] = [
     { providerId: "supabase_storage", accountId: supabaseAccount, enabled: true, authorized: true, requiresExternalConsent: false, privacyPolicyId: "private-supabase-evidence" },
-    { providerId: "google_drive_pro", accountId: proSetup.accountId, enabled: true, authorized: proStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
-    { providerId: "google_drive_plus", accountId: plusSetup.accountId, enabled: true, authorized: plusStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
+    { providerId: "google_drive_pro", accountId: proSetup.accountId, enabled: externalEnabled && externalProviderId === "google_drive_pro", authorized: proStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
+    { providerId: "google_drive_plus", accountId: plusSetup.accountId, enabled: externalEnabled && externalProviderId === "google_drive_plus", authorized: plusStatus.status === "ready", requiresExternalConsent: true, privacyPolicyId: "explicit-external-evidence-consent" },
   ];
-  return { router: new StorageRouter(providers, routes), providers, routes };
+  const policy: StorageRoutingPolicy = {
+    defaultProviderId: "supabase_storage",
+    externalProviderId,
+    externalEnabled,
+    externalConsentRequired: true,
+    privacyPolicyId: "explicit-external-evidence-consent",
+  };
+  return { router: new StorageRouter(providers, routes), providers, routes, policy };
 }

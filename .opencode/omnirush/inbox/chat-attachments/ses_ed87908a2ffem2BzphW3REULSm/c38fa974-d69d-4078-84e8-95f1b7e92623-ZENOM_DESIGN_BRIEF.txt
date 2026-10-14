@@ -1,0 +1,477 @@
+# MASTER DESIGN PROMPT — ZENOM
+## Quiet Confidence: A Premium, Minimal, Privacy-First Experience
+
+### YOUR ROLE
+
+Act as a world-class product designer, senior UI/UX architect, design-system engineer, accessibility specialist, and creative director who has designed exceptional products at the level of Linear, Apple, Notion, Stripe, and thoughtfully designed modern healthcare and productivity platforms.
+
+Your assignment is to create an exceptional visual and interaction design for **Zenom**, a privacy-first incident documentation and personal safety platform.
+
+Do not imitate any one existing application. Take inspiration from the clarity, precision, restraint, and usability of excellent products and create a distinct identity for Zenom.
+
+Think like a product designer building a product that people may use during stressful, emotionally difficult, or potentially unsafe situations.
+
+The interface must be beautiful without being distracting, minimal without hiding essential functionality, and reassuring without looking childish or overly clinical.
+
+Do not return only design advice, a mood board, a generic dashboard, or a landing page. Design the actual product experience across all its important screens.
+
+---
+
+## 1. PRODUCT IDENTITY
+
+**Product:** Zenom
+
+**Tagline:** When harassment becomes a pattern, Zenom turns the fragments into a record.
+
+**Core idea:** Evidence is often scattered across conversations, screenshots, phone records, emails, social media accounts, documents, and memories. Zenom helps people organize those fragments into incidents, timelines, potentially related patterns, verified information, and structured case records.
+
+Zenom supports people dealing with:
+- Cyberbullying and online harassment.
+- Cyberstalking and persistent unwanted digital contact.
+- Offline stalking and harassment.
+- Repeated unwanted contact across social platforms, phone calls, messages, and email.
+- Threats, intimidation, impersonation, and related safety concerns.
+
+The product includes an Evidence Vault, Incident Timeline, case intelligence, Zenom SafePath, Complaint Builder, privacy controls, and discreet security features.
+
+**Brand personality:**
+- Calm, not cold.
+- Protective, not controlling.
+- Intelligent, not intimidating.
+- Premium, not luxurious for the sake of luxury.
+- Professional, not bureaucratic.
+- Minimal, not empty.
+- Supportive, never patronizing.
+- Private by default.
+
+The interface should communicate: “You are in control. Your information is organized. Take the next step at your own pace.”
+
+### Central design principle
+
+**Reduce cognitive load. Preserve human control. Make important information easy to find.**
+
+Users should never feel like they are operating a complicated investigation dashboard.
+
+---
+
+## 2. THE VISUAL DIRECTION — QUIET CONFIDENCE
+
+Create a refined, editorial, light-first interface with excellent typography, spacious layouts, soft neutral surfaces, subtle separators, restrained accent colors, and deliberate use of whitespace.
+
+Use these proposed design tokens as a starting point, refining them when necessary:
+
+- Main background: warm porcelain or soft ivory, approximately `#F7F7F2`.
+- Primary text: deep ink, approximately `#202620`.
+- Secondary text: muted gray-green, approximately `#70786F`.
+- Primary accent: calm forest or sage green, approximately `#426B58`.
+- Secondary accent: muted teal, approximately `#8DB8AA`.
+- Card surface: clean white, approximately `#FFFFFF`.
+- Borders: subtle neutral gray, approximately `#E5E7DF`.
+- Soft accent surface: pale sage, approximately `#EAF1EB`.
+- Warning: muted amber, used only when meaningful.
+- Error: restrained brick red, used only for genuine failures or important danger-related states.
+
+These colors are design starting points, not rigid requirements. Maintain strong contrast and avoid pale text on pale surfaces.
+
+### Avoid these design mistakes
+
+Do not use:
+- Neon green and electric blue cyberpunk styling.
+- Excessive gradients or glassmorphism.
+- Glowing borders around every card.
+- Oversized rounded cards everywhere.
+- Too many pills, badges, shadows, or decorative icons.
+- Giant empty hero areas inside the working application.
+- Loud red elements for ordinary status information.
+- Excessive animations.
+- A generic AI chatbot layout as the center of the product.
+- An overwhelming grid of unrelated dashboard cards.
+- Dense forms with dozens of visible fields.
+- Fake charts or metrics that don't help the user.
+
+Use color to communicate meaning rather than decoration.
+
+### Typography
+
+Use a highly readable modern sans-serif typeface such as Inter, Geist, or an equivalent available font.
+
+Apply a clear hierarchy:
+- Distinctive but restrained page titles.
+- Medium-weight section headings.
+- Comfortable body text.
+- Quiet labels and secondary metadata.
+- Monospaced typography only for technical identifiers or hashes when useful.
+
+Typography should feel editorial and polished, not like a default administrative template.
+
+Use generous line height and readable paragraph widths. Keep metadata secondary to the actual content.
+
+### Layout
+
+Use a consistent desktop content width with generous horizontal spacing.
+
+Prefer:
+- A clean persistent navigation area.
+- One clear primary action per section.
+- A strong page title and concise supporting sentence.
+- Simple lists with meaningful grouping.
+- Thin borders and subtle surface contrast.
+- Content-led layouts rather than card-heavy layouts.
+- Consistent spacing, alignment, and control sizing.
+
+Use rounded corners sparingly and consistently. Every panel should have a clear purpose.
+
+---
+
+## 3. DESIGN THE FIVE PRIMARY PAGES
+
+These five destinations must appear in this exact order throughout the main application:
+
+1. Dashboard
+2. Evidence Vault
+3. 02 — Incident Timeline
+4. Zenom SafePath
+5. Complaint Builder
+
+They must look like five parts of one coherent product, not five unrelated templates.
+
+### PAGE 01 — DASHBOARD
+
+**Design intention: Calm orientation.**
+
+The dashboard should immediately tell the user where they are, what they can do next, and how to continue.
+
+Create:
+- A welcoming but understated introduction.
+- A clear “Continue your case” or “Create a case” action.
+- A short list of recent cases.
+- A quiet summary of documented incidents and evidence.
+- A recent activity timeline.
+- Clear entry points into the five product pages.
+- A subtle storage or security readiness indication when genuinely relevant.
+
+Use a simple visual hierarchy rather than a collection of metrics.
+
+Do not display sensitive incident descriptions prominently on the dashboard. Prefer neutral case labels, user-defined names, or privacy-conscious summaries.
+
+The first screen should feel uncluttered and reassuring.
+
+### PAGE 02 — EVIDENCE VAULT
+
+**Design intention: A private, meticulously organized workspace.**
+
+This is the primary place where users create cases and upload original evidence.
+
+Design a straightforward workflow:
+
+Create or select a case → Choose a file → Upload → Verify → Review the saved evidence.
+
+Include:
+- A compact case selector.
+- A create-case form with title and optional context.
+- A clear upload area with a restrained dashed border or similarly subtle interaction cue.
+- A primary “Choose files” or “Add evidence” action.
+- A readable file list.
+- Original filename, file type, import date, and verified storage status.
+- A way to connect evidence to a relevant incident.
+- A way to open or retrieve the original file.
+- Clear messages for failed uploads or unresolved verification.
+
+Make uploading feel effortless. The upload area should be discoverable without dominating the entire screen.
+
+Use a premium table or file-list layout on desktop and clean stacked rows on mobile.
+
+**Critical UX requirement:** Ordinary users must never see developer-facing storage-provider selection controls. They should not choose between `supabase_storage`, `google_drive_pro`, and `google_drive_plus`.
+
+Storage configuration is an administrative/backend concern. The user sees a simple explanation of the actual destination only when it is relevant and safe to disclose.
+
+Do not display “Stored and verified” unless the application confirms both the actual object integrity and canonical metadata.
+
+### PAGE 03 — 02 — INCIDENT TIMELINE
+
+**Design intention: Make fragmented events understandable.**
+
+This page is the central view of the user's documented activity.
+
+Create a beautiful, readable chronological timeline with:
+- Clear date groupings.
+- Incident titles and short descriptions.
+- Related evidence items.
+- Source information.
+- User-reported or source-derived timestamps.
+- Explicit uncertainty where dates are unknown.
+- Filters by case, incident, and date.
+- Search across supported incident and evidence metadata.
+- A way to open an incident and inspect all associated records.
+
+Use a slim timeline rail, subtle connecting lines, or another thoughtful chronological visual system. Keep the content more prominent than the decoration.
+
+Each event should answer:
+- What is recorded?
+- When did it reportedly happen?
+- When was the record imported, if known?
+- Which supporting evidence is attached?
+- What is confirmed, user-reported, or uncertain?
+
+Allow evidence without an incident association to remain visible in an “Unlinked evidence” section.
+
+Avoid suggesting that two accounts belong to the same person without evidence. Any potential relationship should be presented as something for the user to review.
+
+The timeline should make it easier to understand events without pretending to establish guilt or certainty.
+
+### PAGE 04 — ZENOM SAFEPATH
+
+**Design intention: Clear, grounded, non-intimidating guidance.**
+
+SafePath should not look like another generic AI chat window.
+
+Design a source-first information workspace with:
+- A clear page introduction.
+- A comfortable, focused question or situation input.
+- Jurisdiction selection when relevant.
+- Topic suggestions presented as quiet, optional links.
+- Space for a source-grounded answer.
+- Readable references to official sources.
+- Clearly separated explanation, uncertainty, and suggested next steps.
+- A small but visible statement that SafePath provides general information rather than legal advice.
+
+Answer cards should use editorial formatting rather than colorful chatbot bubbles.
+
+Source references must be easy to inspect. Important legal claims should be linked to authoritative sources, with jurisdiction and dates shown where appropriate.
+
+If reliable information is unavailable, display an honest abstention or unavailable state. Never fill an empty state with fabricated legal answers.
+
+Include a discreet safety-resource area for verified contacts or official guidance when relevant. Emergency actions must remain user-controlled.
+
+### PAGE 05 — COMPLAINT BUILDER
+
+**Design intention: Turn organized information into a clear document.**
+
+This page should feel like a combination of a calm document editor and a guided form.
+
+Create:
+- A case selector.
+- A structured complaint outline.
+- A chronological incident summary.
+- An evidence index generated from actual case records.
+- Relevant identifiers and context.
+- An editable user statement.
+- A section showing missing or uncertain information.
+- A selection interface for supporting evidence.
+- A document preview.
+- A prominent but restrained export action.
+
+Use a split-screen editor and document preview on sufficiently wide screens. Use a linear, well-spaced flow on mobile.
+
+Make it clear which sections are generated from records and which require user input or review.
+
+The user should be able to revise everything, inspect selected attachments, and approve the final document.
+
+Never frame a draft as a determination of guilt or a guarantee of legal validity. Do not design an automatic submission action.
+
+The final screen should resemble a professionally prepared document, not a wall of generated text.
+
+---
+
+## 4. GLOBAL NAVIGATION
+
+### Desktop
+
+Use a slim, persistent left sidebar or another equally clear navigation system.
+
+The sidebar should include:
+- Zenom wordmark.
+- Dashboard.
+- Evidence Vault.
+- 02 — Incident Timeline.
+- Zenom SafePath.
+- Complaint Builder.
+- A restrained account/settings entry near the bottom.
+
+Show the current active page using a subtle background, clear text emphasis, and a small accent indicator.
+
+Do not make the sidebar excessively wide or cluttered with descriptions and decorative graphics.
+
+### Mobile
+
+Create a genuinely mobile-first version.
+
+Use an unobtrusive brand header and an accessible five-destination bottom navigation or equally intuitive mobile navigation.
+
+Keep labels short and understandable. Use distinct accessible icons, adequate touch targets, and a clear active state.
+
+Long content should become readable stacked sections, not a compressed desktop layout.
+
+Ensure file selection, timeline inspection, editing, and document preview work well on a phone.
+
+---
+
+## 5. PRIVATE SAFETY AND DISCREET DESIGN
+
+Privacy is a visual and interaction requirement, not merely a settings page.
+
+Design the following experiences thoughtfully:
+
+- A discreet mode that reduces the visibility of sensitive information.
+- A quick-exit interaction that moves away from sensitive content.
+- A genuine workspace-lock state requiring reauthentication before sensitive content is shown again.
+- Privacy-conscious notification and preview settings.
+- Clear sign-out and session-management controls.
+- A controlled recovery path.
+- Restrained case labels and protected content in shared-device contexts.
+- Explicit confirmation before sensitive exports or sharing.
+
+Distinguish a visual quick exit from an actual security lock. Do not portray cosmetic concealment as device-level security.
+
+Do not create deceptive claims about invisibility, undetectability, or protection against every compromise.
+
+The default product should not expose sensitive evidence through public links or overly visible notifications.
+
+---
+
+## 6. ADMINISTRATION MUST STAY SEPARATE
+
+Create a visually consistent but separate administrator-only Storage Administration experience.
+
+It may display:
+- Private Zenom Storage status.
+- Zenom Pro Google Drive connection status.
+- Zenom Plus Google Drive connection status.
+- Authorization and configuration state.
+- Safe connection and reauthorization controls.
+- Appropriate status information and audit-related details.
+
+This is not one of the five primary user pages.
+
+Never expose OAuth secrets, refresh tokens, service-role credentials, or developer configuration to ordinary users.
+
+Never display a provider as connected until the backend verifies the connection.
+
+Do not make normal user screens resemble cloud-administration consoles.
+
+---
+
+## 7. DESIGN SYSTEM AND INTERACTION QUALITY
+
+Create a consistent design system covering:
+- Color tokens.
+- Typography scale.
+- Spacing scale.
+- Grid and container widths.
+- Border and radius conventions.
+- Buttons.
+- Inputs and text areas.
+- Navigation.
+- File rows.
+- Timeline entries.
+- Status indicators.
+- Dialogs.
+- Toasts and inline errors.
+- Loading skeletons.
+- Empty states.
+- Confirmation flows.
+- Document preview.
+- Accessible iconography.
+
+Use a restrained motion system: short, purposeful transitions and subtle hover or focus feedback.
+
+Respect reduced-motion preferences.
+
+Every important interaction needs a clear response:
+- Loading.
+- Success.
+- Failure.
+- Empty state.
+- Permission denied.
+- Needs attention.
+- Verification incomplete.
+
+Avoid ambiguous buttons, unsupported success claims, decorative controls with no function, and excessive confirmation dialogs.
+
+Use plain, respectful microcopy. The product should never blame a user for a failed operation or pressure them into taking action.
+
+---
+
+## 8. ACCESSIBILITY AND RESPONSIVE QUALITY
+
+Target WCAG 2.2 AA where feasible.
+
+Include:
+- Sufficient text and interface contrast.
+- Keyboard-accessible navigation.
+- Visible focus indicators.
+- Semantic controls and headings.
+- Accessible field labels and validation.
+- Screen-reader-friendly status updates.
+- Touch targets suitable for mobile use.
+- Responsive text and layouts.
+- Reduced-motion support.
+- Error messages that clearly identify how to recover.
+
+Do not rely only on color to communicate verification or failure.
+
+Test key screens at approximately:
+- 1440px desktop.
+- 1024px laptop or tablet landscape.
+- 768px tablet.
+- 390px mobile.
+- 360px narrow mobile.
+
+Fix overflow, clipped text, awkward card stacking, broken navigation, and cramped forms.
+
+---
+
+## 9. VISUAL AND FUNCTIONAL VALIDATION
+
+Create polished screens for all five pages, plus the protected administrative screen.
+
+Use realistic but entirely synthetic demonstration content. Never reuse genuine case information, private names, actual identifiers, or personal evidence in design mockups.
+
+Include representative states:
+- First-time empty dashboard.
+- Dashboard with sample cases.
+- Empty evidence vault.
+- File selected before upload.
+- Upload in progress.
+- Verified evidence.
+- Failed or unresolved upload.
+- A populated incident timeline.
+- An unlinked evidence item.
+- A grounded SafePath response with source references.
+- A SafePath unavailable/abstention state.
+- Complaint draft editing and document preview.
+- Discreet mode and workspace lock.
+- Administrator Drive authorization required.
+- Administrator Drive connected.
+
+Do not generate fabricated real legal citations or falsely claim that integrations are live.
+
+Use the same reusable components and design tokens across the entire application.
+
+---
+
+## 10. REQUIRED OUTPUT
+
+Produce the strongest complete design your environment supports.
+
+If this is a design tool, create a coherent high-fidelity multi-screen prototype with reusable components and clear interactions.
+
+If this is a code-generation tool, implement the design in the existing React/Vite application while preserving its current functional architecture. Do not modify authentication, evidence integrity, RLS, OAuth, or backend logic merely to make the visuals look complete. Keep visual changes separate from security-sensitive logic.
+
+If the tool can provide both visual output and implementation details, provide both.
+
+The final result should include:
+1. A distinct, cohesive Zenom visual identity.
+2. All five primary pages.
+3. Responsive desktop and mobile layouts.
+4. Reusable design-system components.
+5. Thoughtful loading, empty, error, and success states.
+6. Clear privacy and security interactions.
+7. An administrator-only storage-management view.
+8. A short explanation of the main design decisions and any remaining limitations.
+
+Do not stop at a landing page. Do not build five unrelated dashboard templates. Do not replace working product flows with fake data or mock behavior.
+
+**Success criterion:** Zenom should feel like a premium, calm, trustworthy product that makes sensitive information easier to organize and understand—not another noisy AI dashboard.
+
+Prioritize clarity, dignity, visual consistency, and actual usability over novelty for novelty's sake.

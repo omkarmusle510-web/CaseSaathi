@@ -10,13 +10,30 @@ Deno.serve(async (request) => {
     const context = await storageContext(client);
     const adminAllowed = await googleDriveAdministrator(client).isAdministrator(userId);
     const capabilities = await Promise.all(context.providers.map((provider) => provider.capabilities()));
-    for (const capability of capabilities) {
-      const { error } = await client.from("storage_accounts").upsert({ owner_id: userId, provider_id: capability.providerId, account_identifier: capability.accountId, authorization_status: capability.status, privacy_policy_id: context.routes.find((route) => route.providerId === capability.providerId)?.privacyPolicyId || "private-evidence-default", updated_at: new Date().toISOString() }, { onConflict: "owner_id,provider_id,account_identifier" });
-      if (error) throw new Error("Storage account status could not be recorded.");
-    }
+    const defaultCapability = capabilities.find((capability) => capability.providerId === context.policy.defaultProviderId);
+    const externalCapability = context.policy.externalProviderId
+      ? capabilities.find((capability) => capability.providerId === context.policy.externalProviderId)
+      : null;
     return json({
       adminCapability: storageAdminCapability(adminAllowed),
-      providers: capabilities.map((capability) => ({ id: capability.providerId, accountId: capability.accountId, status: capability.status, privateAccess: capability.privateAccess, quotaModel: capability.quotaModel, reason: capability.reason || null })),
+      defaultStorage: defaultCapability ? {
+        id: defaultCapability.providerId,
+        status: defaultCapability.status,
+        privateAccess: defaultCapability.privateAccess,
+        quotaModel: defaultCapability.quotaModel,
+        reason: defaultCapability.reason || null,
+      } : null,
+      externalRouting: {
+        enabledByPolicy: context.policy.externalEnabled,
+        consentRequired: context.policy.externalConsentRequired,
+        providerId: context.policy.externalProviderId,
+        status: externalCapability?.status || "not_configured",
+        reason: externalCapability?.reason || (context.policy.externalProviderId ? null : "No external provider has been enabled by server policy."),
+        privacyPolicyId: context.policy.privacyPolicyId,
+      },
+      ...(adminAllowed ? {
+        providers: capabilities.map((capability) => ({ id: capability.providerId, accountId: capability.accountId, status: capability.status, privateAccess: capability.privateAccess, quotaModel: capability.quotaModel, reason: capability.reason || null })),
+      } : {}),
     });
   } catch (error) { return errorResponse(error); }
 });

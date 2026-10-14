@@ -24,7 +24,7 @@ const baseInput = (providerId: EvidenceUploadInput["providerId"] = "supabase_sto
   filename: "synthetic-note.txt",
   mimeType: "text/plain",
   sizeBytes: 14,
-  sha256: "a".repeat(64),
+  sha256: "13fc162e2eb9ef54ddafdab5ce3d4de38a714b536860180741cbdb0b2e6a5b6b",
   content: new TextEncoder().encode("synthetic data"),
   providerId,
 });
@@ -33,6 +33,7 @@ class FakeProvider implements StorageProvider {
   readonly id: StorageProvider["id"];
   readonly accountId: string;
   objects = new Map<string, ProviderObject>();
+  bodies = new Map<string, Uint8Array>();
   failUpload = false;
   failDelete = false;
   constructor(id: StorageProvider["id"], accountId = `${id}-account`) { this.id = id; this.accountId = accountId; }
@@ -41,14 +42,17 @@ class FakeProvider implements StorageProvider {
   async upload(input: EvidenceUploadInput): Promise<ProviderObject> {
     if (this.failUpload) throw new StorageError("synthetic provider failure", "SYNTHETIC_UPLOAD_FAILED", true);
     const object = { providerId: this.id, accountId: this.accountId, objectRef: this.objectRefFor(input), sizeBytes: input.sizeBytes, mimeType: input.mimeType, sha256: input.sha256, version: "1" };
-    this.objects.set(object.objectRef, object); return object;
+    this.objects.set(object.objectRef, object);
+    this.bodies.set(object.objectRef, new Uint8Array(input.content));
+    return object;
   }
   async stat(objectRef: string): Promise<ProviderObject | null> { return this.objects.get(objectRef) || null; }
   async download(objectRef: string) {
-    if (!this.objects.has(objectRef)) throw new StorageError("synthetic object missing", "SYNTHETIC_OBJECT_NOT_FOUND");
-    return { body: new TextEncoder().encode("synthetic data"), mimeType: "text/plain" };
+    const body = this.bodies.get(objectRef);
+    if (!body) throw new StorageError("synthetic object missing", "SYNTHETIC_OBJECT_NOT_FOUND");
+    return { body: new Uint8Array(body), mimeType: "text/plain" };
   }
-  async delete(objectRef: string): Promise<void> { if (this.failDelete) throw new StorageError("synthetic delete failure", "SYNTHETIC_DELETE_FAILED", true); this.objects.delete(objectRef); }
+  async delete(objectRef: string): Promise<void> { if (this.failDelete) throw new StorageError("synthetic delete failure", "SYNTHETIC_DELETE_FAILED", true); this.objects.delete(objectRef); this.bodies.delete(objectRef); }
 }
 
 class FakeMetadata implements StorageMetadataRepository {
@@ -58,6 +62,18 @@ class FakeMetadata implements StorageMetadataRepository {
   reconciliation: string[] = [];
   async beginUpload(input: EvidenceUploadInput, provider: StorageProvider): Promise<BeginUploadResult> {
     const current = this.records.get(input.evidenceId);
+    const fingerprint = [...this.records.values()].find((record) =>
+      record.userId === input.userId
+      && record.caseId === input.caseId
+      && record.sha256 === input.sha256
+      && record.sizeBytes === input.sizeBytes
+      && record.providerId === provider.id
+      && record.accountId === provider.accountId
+      && ["pending_upload", "upload_failed", "reconciliation_required"].includes(record.status));
+    if (fingerprint) {
+      fingerprint.status = "pending_upload";
+      return { kind: "retry", record: fingerprint };
+    }
     if (!current) {
       const record: EvidenceStorageMetadata = { evidenceId: input.evidenceId, userId: input.userId, caseId: input.caseId, incidentId: input.incidentId, filename: input.filename, mimeType: input.mimeType, sizeBytes: input.sizeBytes, sha256: input.sha256, providerId: provider.id, accountId: provider.accountId, objectRef: provider.objectRefFor(input), status: "pending_upload" };
       this.records.set(input.evidenceId, record); return { kind: "new", record };
@@ -69,7 +85,7 @@ class FakeMetadata implements StorageMetadataRepository {
   async markUploaded(id: string, object: ProviderObject) { if (this.markUploadedFailure) throw new Error("db down"); const record = this.records.get(id)!; Object.assign(record, { status: "uploaded", objectRef: object.objectRef, providerId: object.providerId, accountId: object.accountId }); }
   async markUploadFailed(id: string, code: string) { if (this.markFailedFailure) throw new Error("db down"); this.records.get(id)!.status = "upload_failed"; this.reconciliation.push(`${id}:${code}`); }
   async markReconciliationRequired(id: string, code: string) { this.records.get(id)!.status = "reconciliation_required"; this.reconciliation.push(`${id}:${code}`); }
-  async beginDelete(id: string) { const record = this.records.get(id)!; record.status = "deletion_pending"; return record; }
+  async beginDelete(id: string) { const record = this.records.get(id)!; if (record.status !== "deleted" && record.status !== "deletion_pending") record.status = "deletion_pending"; return record; }
   async markDeleted(id: string) { this.records.get(id)!.status = "deleted"; }
   async markDeleteFailed(id: string) { this.records.get(id)!.status = "deletion_failed"; }
   async get(id: string) { return this.records.get(id) || null; }
@@ -117,6 +133,7 @@ test("same evidence upload is idempotent only after remote re-verification", asy
   assert.equal(first.status, "uploaded");
   assert.equal(second.status, "already_exists");
   provider.objects.clear();
+  provider.bodies.clear();
   const stale = await operation.upload(baseInput());
   assert.equal(stale.status, "reconciliation_required");
   assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "reconciliation_required");
@@ -128,6 +145,22 @@ test("provider failure becomes an explicit failed metadata state", async () => {
   const operation = new StorageOrchestrator(routerFor(provider), metadata);
   await assert.rejects(operation.upload(baseInput()), /synthetic provider failure/);
   assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "upload_failed");
+});
+
+test("retries reuse the canonical evidence ID instead of creating a second pending record", async () => {
+  const provider = new FakeProvider("supabase_storage");
+  const metadata = new FakeMetadata();
+  const operation = new StorageOrchestrator(routerFor(provider), metadata);
+  provider.failUpload = true;
+  await assert.rejects(operation.upload(baseInput()), /synthetic provider failure/);
+  assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "upload_failed");
+  provider.failUpload = false;
+  const retryInput = { ...baseInput(), evidenceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", filename: "renamed-note.txt" };
+  const result = await operation.upload(retryInput);
+  assert.equal(result.status, "uploaded");
+  assert.equal(result.evidenceId, baseInput().evidenceId);
+  assert.equal(metadata.records.size, 1);
+  assert.equal([...provider.objects.keys()][0], provider.objectRefFor({ ...baseInput(), filename: "synthetic-note.txt" }));
 });
 
 test("metadata commit failure never reports upload success", async () => {
@@ -147,6 +180,9 @@ test("delete verifies provider absence before marking canonical metadata deleted
   await operation.delete(baseInput().evidenceId);
   assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "deleted");
   assert.equal(provider.objects.size, 0);
+  await assert.rejects(operation.download(baseInput().evidenceId), /Deleted evidence/);
+  await operation.delete(baseInput().evidenceId);
+  assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "deleted");
 });
 
 test("evidence retrieval rechecks provider bytes against canonical hash and size", async () => {
@@ -161,7 +197,7 @@ test("evidence retrieval rechecks provider bytes against canonical hash and size
   assert.equal(new TextDecoder().decode(retrieved.body), "synthetic data");
   assert.equal(retrieved.filename, input.filename);
   metadata.records.get(input.evidenceId)!.sha256 = "f".repeat(64);
-  await assert.rejects(operation.download(input.evidenceId), /integrity verification/);
+  await assert.rejects(operation.download(input.evidenceId), /byte-level SHA-256/);
 });
 
 test("reconciliation verifies provider content and repairs or marks canonical metadata", async () => {
@@ -172,7 +208,12 @@ test("reconciliation verifies provider content and repairs or marks canonical me
   metadata.records.get(baseInput().evidenceId)!.status = "reconciliation_required";
   assert.equal(await operation.reconcile(baseInput().evidenceId), "repaired");
   assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "uploaded");
+  provider.bodies.set(provider.objectRefFor(baseInput()), new TextEncoder().encode("tampered data"));
+  metadata.records.get(baseInput().evidenceId)!.status = "reconciliation_required";
+  assert.equal(await operation.reconcile(baseInput().evidenceId), "mismatch");
+  assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "reconciliation_required");
   provider.objects.clear();
+  provider.bodies.clear();
   assert.equal(await operation.reconcile(baseInput().evidenceId), "missing");
   assert.equal(metadata.records.get(baseInput().evidenceId)?.status, "reconciliation_required");
 });

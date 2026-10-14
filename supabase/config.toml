@@ -18,5 +18,8 @@ verify_jwt = true
 [functions.google-drive-oauth-start]
 verify_jwt = true
 
+[functions.google-drive-admin]
+verify_jwt = true
+
 [functions.google-drive-oauth-callback]
 verify_jwt = false

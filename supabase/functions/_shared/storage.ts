@@ -69,6 +69,8 @@ export type StorageOperationResult = {
   message: string;
 };
 
+export type ReconciliationResult = "consistent" | "missing" | "mismatch" | "repaired" | "unavailable";
+
 export class StorageError extends Error {
   code: string;
   retryable: boolean;
@@ -114,6 +116,14 @@ export type StorageRouteRequest = {
   externalProcessingConsent?: boolean;
 };
 
+export type StorageRoutingPolicy = {
+  defaultProviderId: "supabase_storage";
+  externalProviderId: "google_drive_pro" | "google_drive_plus" | null;
+  externalEnabled: boolean;
+  externalConsentRequired: boolean;
+  privacyPolicyId: string;
+};
+
 export class StorageRouter {
   private readonly providers: Map<StorageProviderId, StorageProvider>;
   private readonly routes: Map<StorageProviderId, StorageRoute>;
@@ -130,6 +140,13 @@ export class StorageRouter {
       throw new StorageError(
         `Storage provider ${request.providerId} is not configured.`,
         "PROVIDER_NOT_CONFIGURED",
+      );
+    }
+    if (route.accountId !== provider.accountId) {
+      throw new StorageError(
+        `Storage provider ${request.providerId} is mapped to a different account than its configured route.`,
+        "STORAGE_ROUTE_ACCOUNT_MISMATCH",
+        true,
       );
     }
     if (!route.enabled) {
@@ -156,6 +173,19 @@ export class StorageRouter {
   get(providerId: StorageProviderId): StorageProvider {
     const provider = this.providers.get(providerId);
     if (!provider) throw new StorageError("Provider is not configured.", "PROVIDER_NOT_CONFIGURED");
+    const route = this.routes.get(providerId);
+    if (!route) throw new StorageError(`Storage provider ${providerId} is not configured.`, "PROVIDER_NOT_CONFIGURED");
+    if (route.accountId !== provider.accountId) {
+      throw new StorageError(
+        `Storage provider ${providerId} is mapped to a different account than its configured route.`,
+        "STORAGE_ROUTE_ACCOUNT_MISMATCH",
+        true,
+      );
+    }
+    // Existing records use their recorded provider/account. Route enablement
+    // controls new selection; provider authorization is checked by the
+    // provider operation itself so a policy change does not silently rewrite
+    // the historical destination of an existing record.
     return provider;
   }
 
@@ -208,23 +238,49 @@ export class StorageOrchestrator {
     if (input.content.byteLength !== input.sizeBytes) {
       throw new StorageError("File size does not match the upload bytes.", "SIZE_MISMATCH");
     }
+    const localDigest = await sha256Hex(input.content);
+    if (localDigest !== input.sha256) {
+      throw new StorageError("The upload hash does not match the supplied file bytes.", "HASH_MISMATCH");
+    }
     const provider = this.router.select({
       providerId: input.providerId,
       externalProcessingConsent: options.externalProcessingConsent,
     });
     const existing = await this.metadata.beginUpload(input, provider);
     if (existing.kind === "conflict") {
+      if (existing.record.status === "deleted") {
+        throw new StorageError("Deleted evidence cannot be uploaded again under the same evidence record.", "EVIDENCE_DELETED");
+      }
+      if (["deletion_pending", "deletion_failed"].includes(existing.record.status)) {
+        throw new StorageError("Evidence deletion must be reconciled before another upload is attempted.", "EVIDENCE_DELETION_IN_PROGRESS", true);
+      }
       throw new StorageError(
         "Evidence ID is already associated with different content or a different account.",
         "EVIDENCE_CONFLICT",
       );
     }
+    if (["deleted", "deletion_pending"].includes(existing.record.status)) {
+      throw new StorageError(
+        existing.record.status === "deleted"
+          ? "Deleted evidence cannot be uploaded again under the same evidence record."
+          : "Evidence deletion is already in progress; wait for its verified outcome before retrying.",
+        existing.record.status === "deleted" ? "EVIDENCE_DELETED" : "EVIDENCE_DELETION_IN_PROGRESS",
+      );
+    }
     if (existing.kind === "already_uploaded") {
-      let remote: ProviderObject | null;
+      let remote: ProviderObject;
       try {
-        remote = await provider.stat(existing.record.objectRef);
-      } catch {
-        await this.safeMarkReconciliation(existing.record.evidenceId, "DUPLICATE_PROVIDER_LOOKUP_FAILED");
+        remote = await this.verifyProviderObject(provider, existing.record.objectRef, {
+          sha256: existing.record.sha256,
+          sizeBytes: existing.record.sizeBytes,
+          mimeType: existing.record.mimeType,
+        }, "DUPLICATE_PROVIDER_VERIFICATION_FAILED", "duplicate");
+      } catch (error) {
+        const reason = verificationReason(error);
+        await this.safeMarkReconciliation(
+          existing.record.evidenceId,
+          reason === "missing" ? "PROVIDER_OBJECT_MISSING" : reason === "mismatch" ? "PROVIDER_OBJECT_MISMATCH" : "DUPLICATE_PROVIDER_LOOKUP_FAILED",
+        );
         return {
           status: "reconciliation_required",
           evidenceId: existing.record.evidenceId,
@@ -232,17 +288,6 @@ export class StorageOrchestrator {
           accountId: provider.accountId,
           objectRef: existing.record.objectRef,
           message: "Canonical metadata reported a duplicate, but provider lookup failed; reconciliation is required.",
-        };
-      }
-      if (!remote || remote.sha256 !== input.sha256 || remote.sizeBytes !== input.sizeBytes) {
-        await this.safeMarkReconciliation(existing.record.evidenceId, "DUPLICATE_METADATA_STALE");
-        return {
-          status: "reconciliation_required",
-          evidenceId: existing.record.evidenceId,
-          providerId: provider.id,
-          accountId: provider.accountId,
-          objectRef: existing.record.objectRef,
-          message: "Canonical metadata reported a duplicate, but the provider object could not be re-verified.",
         };
       }
       return {
@@ -255,24 +300,31 @@ export class StorageOrchestrator {
       };
     }
 
+    const canonicalInput: EvidenceUploadInput = existing.kind === "retry"
+      ? {
+          ...input,
+          evidenceId: existing.record.evidenceId,
+          caseId: existing.record.caseId,
+          incidentId: existing.record.incidentId,
+          filename: existing.record.filename,
+          mimeType: existing.record.mimeType,
+          sizeBytes: existing.record.sizeBytes,
+          sha256: existing.record.sha256,
+          providerId: existing.record.providerId,
+        }
+      : input;
+    const canonicalEvidenceId = canonicalInput.evidenceId;
     let object: ProviderObject;
     try {
-      object = await provider.upload(input);
-      const verified = await provider.stat(object.objectRef);
-      if (!verified || verified.sha256 !== input.sha256 || verified.sizeBytes !== input.sizeBytes) {
-        throw new StorageError(
-          "The provider object could not be verified against the original hash and size.",
-          "UPLOAD_VERIFICATION_FAILED",
-          true,
-        );
-      }
+      object = await provider.upload(canonicalInput);
+      const verified = await this.verifyProviderObject(provider, object.objectRef, canonicalInput, "UPLOAD_VERIFICATION_FAILED", "upload");
       try {
-        await this.metadata.markUploaded(input.evidenceId, verified);
+        await this.metadata.markUploaded(canonicalEvidenceId, verified);
       } catch (error) {
-        await this.safeMarkReconciliation(input.evidenceId, "METADATA_COMMIT_FAILED");
+        await this.safeMarkReconciliation(canonicalEvidenceId, "METADATA_COMMIT_FAILED");
         return {
           status: "reconciliation_required",
-          evidenceId: input.evidenceId,
+          evidenceId: canonicalEvidenceId,
           providerId: provider.id,
           accountId: provider.accountId,
           objectRef: verified.objectRef,
@@ -281,7 +333,7 @@ export class StorageOrchestrator {
       }
       return {
         status: "uploaded",
-        evidenceId: input.evidenceId,
+        evidenceId: canonicalEvidenceId,
         providerId: provider.id,
         accountId: provider.accountId,
         objectRef: verified.objectRef,
@@ -291,12 +343,12 @@ export class StorageOrchestrator {
       const storageError = asStorageError(error, "UPLOAD_FAILED");
       try {
         if (["UPLOAD_VERIFICATION_FAILED", "SUPABASE_OBJECT_NOT_VISIBLE"].includes(storageError.code)) {
-          await this.metadata.markReconciliationRequired(input.evidenceId, storageError.code);
+          await this.metadata.markReconciliationRequired(canonicalEvidenceId, storageError.code);
         } else {
-          await this.metadata.markUploadFailed(input.evidenceId, storageError.code);
+          await this.metadata.markUploadFailed(canonicalEvidenceId, storageError.code);
         }
       } catch (metadataError) {
-        await this.safeMarkReconciliation(input.evidenceId, "UPLOAD_AND_METADATA_FAILURE");
+        await this.safeMarkReconciliation(canonicalEvidenceId, "UPLOAD_AND_METADATA_FAILURE");
         throw new StorageError(
           "Upload and canonical failure state could not both be committed; reconciliation is required.",
           "CONSISTENCY_FAILURE",
@@ -309,8 +361,9 @@ export class StorageOrchestrator {
 
   async delete(evidenceId: string): Promise<void> {
     const record = await this.metadata.beginDelete(evidenceId);
-    const provider = this.router.get(record.providerId);
+    if (record.status === "deleted") return;
     try {
+      const provider = this.providerForRecord(record);
       await provider.delete(record.objectRef);
       const stillThere = await provider.stat(record.objectRef);
       if (stillThere) throw new StorageError("Provider object remains after deletion.", "DELETE_VERIFICATION_FAILED", true);
@@ -329,41 +382,125 @@ export class StorageOrchestrator {
   async download(evidenceId: string): Promise<{ body: Uint8Array; filename: string; mimeType: string; sizeBytes: number }> {
     const record = await this.metadata.get(evidenceId);
     if (!record) throw new StorageError("Evidence metadata was not found.", "EVIDENCE_NOT_FOUND");
-    const provider = this.router.get(record.providerId);
-    const downloaded = await provider.download(record.objectRef);
-    const digest = await sha256Hex(downloaded.body);
-    if (downloaded.body.byteLength !== record.sizeBytes || digest !== record.sha256) {
-      throw new StorageError("The provider object failed evidence integrity verification during retrieval.", "DOWNLOAD_VERIFICATION_FAILED", true);
-    }
+    if (record.status === "deleted") throw new StorageError("Deleted evidence is not available for retrieval.", "EVIDENCE_DELETED");
+    if (record.status === "deletion_pending") throw new StorageError("Evidence deletion is in progress; retrieval is temporarily unavailable.", "EVIDENCE_DELETION_IN_PROGRESS", true);
+    const provider = this.providerForRecord(record);
+    const downloaded = await this.verifyProviderObject(provider, record.objectRef, {
+      sha256: record.sha256,
+      sizeBytes: record.sizeBytes,
+      mimeType: record.mimeType,
+    }, "DOWNLOAD_VERIFICATION_FAILED", "retrieval");
     return {
       body: downloaded.body,
       filename: record.filename,
       mimeType: downloaded.mimeType || record.mimeType,
-      sizeBytes: downloaded.body.byteLength,
+      sizeBytes: downloaded.sizeBytes,
     };
   }
 
-  async reconcile(evidenceId: string): Promise<"consistent" | "missing" | "repaired"> {
+  async reconcile(evidenceId: string): Promise<ReconciliationResult> {
     const record = await this.metadata.get(evidenceId);
     if (!record) throw new StorageError("Evidence metadata was not found.", "EVIDENCE_NOT_FOUND");
-    const provider = this.router.get(record.providerId);
-    const object = await provider.stat(record.objectRef);
+    if (record.status === "deleted") throw new StorageError("Deleted evidence cannot be reconciled.", "EVIDENCE_DELETED");
+    if (record.status === "deletion_pending") throw new StorageError("Evidence deletion is in progress; reconcile its deletion outcome first.", "EVIDENCE_DELETION_IN_PROGRESS", true);
+    let provider: StorageProvider;
+    try {
+      provider = this.providerForRecord(record);
+    } catch {
+      await this.metadata.markReconciliationRequired(evidenceId, "PROVIDER_ACCOUNT_UNAVAILABLE");
+      return "unavailable";
+    }
+    let object: ProviderObject | null;
+    try {
+      object = await provider.stat(record.objectRef);
+    } catch {
+      await this.metadata.markReconciliationRequired(evidenceId, "PROVIDER_LOOKUP_FAILED");
+      return "unavailable";
+    }
     if (!object) {
       await this.metadata.markReconciliationRequired(evidenceId, "PROVIDER_OBJECT_MISSING");
       return "missing";
     }
-    if (object.sha256 !== record.sha256 || object.sizeBytes !== record.sizeBytes) {
-      await this.metadata.markReconciliationRequired(evidenceId, "PROVIDER_OBJECT_MISMATCH");
-      return "missing";
+    let verified: ProviderObject;
+    try {
+      verified = await this.verifyProviderObject(provider, record.objectRef, {
+        sha256: record.sha256,
+        sizeBytes: record.sizeBytes,
+        mimeType: record.mimeType,
+      }, "RECONCILIATION_VERIFICATION_FAILED", "reconciliation");
+    } catch (error) {
+      const reason = verificationReason(error);
+      await this.metadata.markReconciliationRequired(
+        evidenceId,
+        reason === "missing" ? "PROVIDER_OBJECT_MISSING" : reason === "mismatch" ? "PROVIDER_OBJECT_MISMATCH" : "PROVIDER_VERIFICATION_FAILED",
+      );
+      return reason === "missing" ? "missing" : reason === "mismatch" ? "mismatch" : "unavailable";
     }
     if (record.status === "uploaded") return "consistent";
-    await this.metadata.markUploaded(evidenceId, object);
+    try {
+      await this.metadata.markUploaded(evidenceId, verified);
+    } catch (error) {
+      await this.safeMarkReconciliation(evidenceId, "METADATA_COMMIT_FAILED");
+      throw error;
+    }
     return "repaired";
+  }
+
+  private async verifyProviderObject(
+    provider: StorageProvider,
+    objectRef: string,
+    expected: { sha256: string; sizeBytes: number; mimeType: string },
+    failureCode = "UPLOAD_VERIFICATION_FAILED",
+    context = "upload",
+  ): Promise<ProviderObject & { body: Uint8Array }> {
+    let downloaded: ProviderDownload;
+    try {
+      downloaded = await provider.download(objectRef);
+    } catch (error) {
+      const providerCode = error instanceof StorageError ? error.code : "provider_download_failed";
+      throw new StorageError(`The provider object could not be retrieved for ${context} verification.`, failureCode, true, {
+        reason: providerCode.toLowerCase().includes("not_found") ? "missing" : "provider_error",
+        providerCode,
+      });
+    }
+    const digest = await sha256Hex(downloaded.body);
+    if (downloaded.body.byteLength !== expected.sizeBytes || digest !== expected.sha256) {
+      throw new StorageError(`The provider object failed byte-level SHA-256 and size verification during ${context}.`, failureCode, true, { reason: "mismatch" });
+    }
+    return {
+      providerId: provider.id,
+      accountId: provider.accountId,
+      objectRef,
+      sizeBytes: downloaded.body.byteLength,
+      mimeType: downloaded.mimeType || expected.mimeType,
+      sha256: digest,
+      body: downloaded.body,
+    };
+  }
+
+  private providerForRecord(record: EvidenceStorageMetadata): StorageProvider {
+    const provider = this.router.get(record.providerId);
+    if (provider.accountId !== record.accountId) {
+      throw new StorageError(
+        "The recorded storage account is no longer the active account for this provider.",
+        "STORAGE_ACCOUNT_CHANGED",
+        true,
+        { recordedAccountId: record.accountId, activeAccountId: provider.accountId },
+      );
+    }
+    return provider;
   }
 
   private async safeMarkReconciliation(evidenceId: string, errorCode: string): Promise<void> {
     try { await this.metadata.markReconciliationRequired(evidenceId, errorCode); } catch { /* keep the original failure visible */ }
   }
+}
+
+function verificationReason(error: unknown): "missing" | "mismatch" | "provider_error" {
+  if (!(error instanceof StorageError)) return "provider_error";
+  const reason = error.details?.reason;
+  if (reason === "missing" || reason === "mismatch") return reason;
+  return "provider_error";
 }
 
 function asStorageError(error: unknown, fallbackCode: string): StorageError {
@@ -412,8 +549,10 @@ export class SupabaseStorageAdapter implements StorageProvider {
     const objectRef = this.objectRefFor(input);
     const existing = await this.stat(objectRef);
     if (existing) {
-      if (existing.sha256 === input.sha256 && existing.sizeBytes === input.sizeBytes) return existing;
-      throw new StorageError("A different object already occupies this evidence path.", "OBJECT_CONFLICT");
+      if (existing.sha256 && existing.sizeBytes && (existing.sha256 !== input.sha256 || existing.sizeBytes !== input.sizeBytes)) {
+        throw new StorageError("A different object already occupies this evidence path.", "OBJECT_CONFLICT");
+      }
+      return { ...existing, sha256: existing.sha256 || input.sha256, sizeBytes: existing.sizeBytes || input.sizeBytes };
     }
     const { error } = await this.bucket.upload(objectRef, new Blob([input.content], { type: input.mimeType }), {
       contentType: input.mimeType,
@@ -421,9 +560,9 @@ export class SupabaseStorageAdapter implements StorageProvider {
       metadata: { zenomEvidenceId: input.evidenceId, zenomSha256: input.sha256, zenomSizeBytes: String(input.sizeBytes) },
     });
     if (error) throw new StorageError("Supabase Storage upload failed.", "SUPABASE_UPLOAD_FAILED", true);
-    const verified = await this.stat(objectRef);
-    if (!verified) throw new StorageError("Supabase object was not visible after upload.", "SUPABASE_OBJECT_NOT_VISIBLE", true);
-    return verified;
+    const visible = await this.stat(objectRef);
+    if (!visible) throw new StorageError("Supabase object was not visible after upload.", "SUPABASE_OBJECT_NOT_VISIBLE", true);
+    return { ...visible, sha256: input.sha256, sizeBytes: input.sizeBytes, mimeType: input.mimeType };
   }
 
   async stat(objectRef: string): Promise<ProviderObject | null> {
@@ -517,8 +656,11 @@ export class GoogleDriveAdapter implements StorageProvider {
     const existing = await this.find(input.evidenceId);
     if (existing) {
       const existingHash = existing.appProperties?.zenomSha256 || "";
-      if (existingHash === input.sha256 && Number(existing.size) === input.sizeBytes) return this.toObject(existing, input.sha256);
-      throw new StorageError("A different Google Drive object already uses this evidence ID.", "OBJECT_CONFLICT");
+      const existingSize = Number(existing.size || existing.appProperties?.zenomSizeBytes || 0);
+      if (existingHash && existingSize && (existingHash !== input.sha256 || existingSize !== input.sizeBytes)) {
+        throw new StorageError("A different Google Drive object already uses this evidence ID.", "OBJECT_CONFLICT");
+      }
+      return this.toObject(existing, input.sha256);
     }
     const boundary = `zenom-${crypto.randomUUID()}`;
     const metadata = { name: safeFilename(input.filename), mimeType: input.mimeType, appProperties: { zenomEvidenceId: input.evidenceId, zenomSha256: input.sha256, zenomAccountId: this.accountId, zenomSizeBytes: String(input.sizeBytes) }, ...(this.folderId ? { parents: [this.folderId] } : {}) };
