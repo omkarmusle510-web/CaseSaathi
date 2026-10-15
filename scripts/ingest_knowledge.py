@@ -7,7 +7,7 @@ without checking the downloaded title/content against its official publisher.
 
 Examples:
     python scripts/ingest_knowledge.py --extract
-    python scripts/ingest_knowledge.py --extract --index
+    python scripts/ingest_knowledge.py --index-existing
 
 The first command is useful in an environment without Supabase/OpenAI secrets:
 it still creates the reproducible local manifest and extraction reports. The
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -29,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Iterable, Optional
+from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
@@ -53,6 +55,14 @@ RETRIEVAL_DATE = date.today().isoformat()
 CHUNKING_VERSION = "legal-aware-450t-60overlap-v1"
 USER_AGENT = "ZenomKnowledgeIngest/1.0 (+https://zenom.local; official-source-retrieval)"
 CURL_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"
+EMBEDDING_DIMENSIONS = 2048
+DEFAULT_EMBEDDING_PROVIDER = "nvidia"
+DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b"
+DEFAULT_NVIDIA_EMBEDDING_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_GEMINI_EMBEDDING_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_EMBEDDING_BATCH_SIZE = 32
+MAX_EMBEDDING_BATCH_SIZE = 64
+EMBEDDING_MAX_RETRIES = 3
 
 
 @dataclass
@@ -333,68 +343,212 @@ def verify_source(spec: SourceSpec, body: bytes, content_type: str, extracted: s
     return "verified_official", []
 
 
-def embedding_batches(chunks: list[ChunkRecord]) -> tuple[str | None, list[str]]:
-    gemini_key = env("GEMINI_API_KEY")
-    openai_key = env("OPENAI_API_KEY") or env("ZENOM_AI_API_KEY")
-    if gemini_key:
-        model = env("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
-        warnings: list[str] = []
-        for start in range(0, len(chunks), 100):
-            batch = chunks[start:start + 100]
-            request = Request(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:batchEmbedContents?key={gemini_key}",
-                data=json.dumps({"requests": [{"model": f"models/{model}", "content": {"parts": [{"text": item.content}]}, "outputDimensionality": 1536} for item in batch]}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urlopen(request, timeout=120) as response:
-                    payload = json.loads(response.read().decode("utf-8"))
-                vectors = payload.get("embeddings", [])
-                if len(vectors) != len(batch):
-                    raise RuntimeError("Gemini embedding response count did not match request")
-                for item, result in zip(batch, vectors):
-                    values = result.get("values") if isinstance(result, dict) else None
-                    if not isinstance(values, list) or len(values) != 1536:
-                        raise RuntimeError("Gemini embedding dimension did not match vector(1536)")
-                    item.embedding = [float(value) for value in values]
-                    item.embedding_model = model
-            except Exception as exc:  # noqa: BLE001
-                warnings.append(f"Gemini embedding batch {start // 100 + 1} failed: {exc}")
-                return None, warnings
-        return model, warnings
-    if not openai_key:
-        return None, ["GEMINI_API_KEY/OPENAI_API_KEY unavailable; embeddings were not generated"]
-    model = env("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-    key = openai_key
-    base = (env("ZENOM_AI_BASE_URL", "https://api.openai.com/v1") or "").rstrip("/")
-    warnings: list[str] = []
-    for start in range(0, len(chunks), 64):
-        batch = chunks[start:start + 64]
+@dataclass(frozen=True)
+class EmbeddingConfig:
+    provider: str
+    model: str
+    dimensions: int
+    api_key: str
+    base_url: str
+    batch_size: int
+
+
+class ProviderRequestError(RuntimeError):
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        self.status = status
+
+
+def positive_int_env(name: str, default: int) -> int:
+    raw = env(name, str(default)) or str(default)
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+    if value <= 0:
+        raise RuntimeError(f"{name} must be greater than zero")
+    return value
+
+
+def embedding_config() -> EmbeddingConfig:
+    provider = (env("ZENOM_EMBEDDING_PROVIDER", DEFAULT_EMBEDDING_PROVIDER) or DEFAULT_EMBEDDING_PROVIDER).strip().lower()
+    model = (env("ZENOM_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL) or DEFAULT_EMBEDDING_MODEL).strip()
+    dimensions = positive_int_env("ZENOM_EMBEDDING_DIMENSIONS", EMBEDDING_DIMENSIONS)
+    if dimensions != EMBEDDING_DIMENSIONS:
+        raise RuntimeError(f"ZENOM_EMBEDDING_DIMENSIONS must be {EMBEDDING_DIMENSIONS} for the active Supabase schema")
+    batch_size = positive_int_env("ZENOM_EMBEDDING_BATCH_SIZE", DEFAULT_EMBEDDING_BATCH_SIZE)
+    if batch_size > MAX_EMBEDDING_BATCH_SIZE:
+        raise RuntimeError(f"ZENOM_EMBEDDING_BATCH_SIZE must be <= {MAX_EMBEDDING_BATCH_SIZE}")
+    if not model:
+        raise RuntimeError("ZENOM_EMBEDDING_MODEL is required")
+    if provider == "nvidia":
+        api_key = env("NVIDIA_API_KEY")
+        base_url = (env("ZENOM_NVIDIA_EMBEDDING_BASE_URL", DEFAULT_NVIDIA_EMBEDDING_BASE_URL) or DEFAULT_NVIDIA_EMBEDDING_BASE_URL).rstrip("/")
+        if not api_key:
+            raise RuntimeError("NVIDIA embedding provider is configured but NVIDIA_API_KEY is unavailable")
+    elif provider == "gemini":
+        api_key = env("GEMINI_API_KEY")
+        base_url = (env("ZENOM_GEMINI_EMBEDDING_BASE_URL", DEFAULT_GEMINI_EMBEDDING_BASE_URL) or DEFAULT_GEMINI_EMBEDDING_BASE_URL).rstrip("/")
+        if not api_key:
+            raise RuntimeError("Gemini embedding provider is configured but GEMINI_API_KEY is unavailable")
+    else:
+        raise RuntimeError(f"Unsupported embedding provider '{provider}'; configure nvidia or gemini explicitly")
+    return EmbeddingConfig(provider, model, dimensions, api_key, base_url, batch_size)
+
+
+def build_nvidia_embedding_payload(config: EmbeddingConfig, inputs: list[str], input_type: str) -> dict[str, Any]:
+    if input_type not in {"passage", "query"}:
+        raise ValueError("NVIDIA embedding input_type must be passage or query")
+    return {
+        "input": inputs,
+        "model": config.model,
+        "input_type": input_type,
+        "encoding_format": "float",
+        "truncate": "NONE",
+    }
+
+
+def validate_embedding_vectors(vectors: Any, expected_count: int, dimensions: int) -> list[list[float]]:
+    if not isinstance(vectors, list) or len(vectors) != expected_count:
+        raise RuntimeError(f"embedding response count did not match request ({expected_count})")
+    validated: list[list[float]] = []
+    for index, vector in enumerate(vectors):
+        if not isinstance(vector, list) or len(vector) != dimensions:
+            actual = len(vector) if isinstance(vector, list) else "invalid"
+            raise RuntimeError(f"embedding {index} dimension {actual} does not match vector({dimensions})")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) for value in vector):
+            raise RuntimeError(f"embedding {index} contained a non-finite or non-numeric value")
+        validated.append([float(value) for value in vector])
+    return validated
+
+
+def provider_error_detail(provider: str, status: int, body: bytes) -> tuple[str, bool]:
+    code = None
+    message = ""
+    try:
+        payload = json.loads(body.decode("utf-8", "replace"))
+        error = payload.get("error", payload) if isinstance(payload, dict) else {}
+        if isinstance(error, dict):
+            candidate = error.get("code") or error.get("type") or error.get("status")
+            if isinstance(candidate, (str, int, float)):
+                code = re.sub(r"[^A-Za-z0-9_.-]", "", str(candidate))[:80] or None
+            raw_message = error.get("message")
+            if isinstance(raw_message, str):
+                message = raw_message.casefold()
+    except Exception:
+        pass
+    hard_quota = any(term in message for term in ("quota", "billing", "insufficient", "credits", "exhausted", "monthly limit"))
+    hard_auth = status in {401, 403} or any(term in message for term in ("invalid api key", "invalid_api_key", "authentication", "unauthorized", "permission"))
+    if hard_quota:
+        reason = "provider quota or billing limit"
+    elif hard_auth:
+        reason = "provider authentication or permission rejection"
+    elif status == 429:
+        reason = "provider rate limit"
+    elif status >= 500:
+        reason = "provider server error"
+    else:
+        reason = "provider request rejection"
+    label = f"{provider} HTTP {status}"
+    if code:
+        label += f" ({code})"
+    return f"{label}: {reason}", hard_quota or hard_auth
+
+
+def retry_after_seconds(headers: Any, attempt: int) -> float:
+    raw = headers.get("Retry-After") if headers else None
+    try:
+        if raw is not None:
+            return max(0.0, min(float(raw), 30.0))
+    except (TypeError, ValueError):
+        pass
+    return float(min(2 ** attempt, 8))
+
+
+def provider_json_request(provider: str, url: str, api_key: str, payload: dict[str, Any]) -> dict[str, Any]:
+    for attempt in range(EMBEDDING_MAX_RETRIES):
         request = Request(
-            f"{base}/embeddings",
-            data=json.dumps({"model": model, "input": [item.content for item in batch]}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Accept": "application/json", "Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
             method="POST",
         )
         try:
-            with urlopen(request, timeout=120) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-            vectors = sorted(payload.get("data", []), key=lambda item: item.get("index", 0))
-            if len(vectors) != len(batch):
-                raise RuntimeError("embedding response count did not match request")
+            with urlopen(request, timeout=180) as response:
+                raw = response.read()
+            parsed = json.loads(raw.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise ProviderRequestError(f"{provider} returned a non-object response")
+            return parsed
+        except HTTPError as exc:
+            body = exc.read(4096)
+            detail, hard_failure = provider_error_detail(provider, exc.code, body)
+            retryable = exc.code == 429 or exc.code in {500, 502, 503, 504}
+            if retryable and not hard_failure and attempt + 1 < EMBEDDING_MAX_RETRIES:
+                time.sleep(retry_after_seconds(exc.headers, attempt))
+                continue
+            raise ProviderRequestError(detail, exc.code) from exc
+        except (TimeoutError, URLError, OSError) as exc:
+            if attempt + 1 < EMBEDDING_MAX_RETRIES:
+                time.sleep(float(min(2 ** attempt, 8)))
+                continue
+            raise ProviderRequestError(f"{provider} network or timeout failure: {type(exc).__name__}") from exc
+        except json.JSONDecodeError as exc:
+            raise ProviderRequestError(f"{provider} returned invalid JSON") from exc
+    raise ProviderRequestError(f"{provider} request failed after bounded retries")
+
+
+def embedding_batch(config: EmbeddingConfig, inputs: list[str], input_type: str) -> list[list[float]]:
+    if config.provider == "nvidia":
+        payload = build_nvidia_embedding_payload(config, inputs, input_type)
+        response = provider_json_request(config.provider, f"{config.base_url}/embeddings", config.api_key, payload)
+        data = response.get("data")
+        if not isinstance(data, list):
+            raise RuntimeError("NVIDIA embedding response did not contain data")
+        indexed: list[tuple[int, Any]] = []
+        for fallback_index, item in enumerate(data):
+            if not isinstance(item, dict):
+                raise RuntimeError("NVIDIA embedding response contained an invalid item")
+            item_index = item.get("index", fallback_index)
+            if not isinstance(item_index, int):
+                raise RuntimeError("NVIDIA embedding response contained an invalid index")
+            indexed.append((item_index, item.get("embedding")))
+        indexed.sort(key=lambda item: item[0])
+        if [item[0] for item in indexed] != list(range(len(inputs))):
+            raise RuntimeError("NVIDIA embedding response indexes did not match request order")
+        return validate_embedding_vectors([item[1] for item in indexed], len(inputs), config.dimensions)
+    task_type = "RETRIEVAL_DOCUMENT" if input_type == "passage" else "RETRIEVAL_QUERY"
+    payload = {
+        "requests": [
+            {
+                "model": f"models/{config.model}",
+                "content": {"parts": [{"text": text}]},
+                "taskType": task_type,
+                "outputDimensionality": config.dimensions,
+            }
+            for text in inputs
+        ]
+    }
+    response = provider_json_request(config.provider, f"{config.base_url}/models/{config.model}:batchEmbedContents?key={config.api_key}", config.api_key, payload)
+    embeddings = response.get("embeddings")
+    if not isinstance(embeddings, list):
+        raise RuntimeError("Gemini embedding response did not contain embeddings")
+    return validate_embedding_vectors([item.get("values") if isinstance(item, dict) else None for item in embeddings], len(inputs), config.dimensions)
+
+
+def embedding_batches(chunks: list[ChunkRecord], config: EmbeddingConfig, input_type: str = "passage") -> tuple[str | None, list[str]]:
+    warnings: list[str] = []
+    for start in range(0, len(chunks), config.batch_size):
+        batch = chunks[start:start + config.batch_size]
+        try:
+            vectors = embedding_batch(config, [item.content for item in batch], input_type)
             for item, vector in zip(batch, vectors):
-                values = vector.get("embedding")
-                if not isinstance(values, list) or not values or not all(isinstance(value, (int, float)) for value in values):
-                    raise RuntimeError("embedding response contained an invalid vector")
-                if len(values) != 1536:
-                    raise RuntimeError(f"embedding dimension {len(values)} does not match vector(1536)")
-                item.embedding = [float(value) for value in values]
-                item.embedding_model = model
+                item.embedding = vector
+                item.embedding_model = config.model
         except Exception as exc:  # noqa: BLE001 - manifest must preserve the blocker
-            warnings.append(f"embedding batch {start // 64 + 1} failed: {exc}")
+            warnings.append(f"{config.provider} embedding batch {start // config.batch_size + 1} failed: {exc}")
             return None, warnings
-    return model, warnings
+    return config.model, warnings
 
 
 def rest_json(method: str, url: str, service_key: str, payload: Any, query: str = "") -> Any:
@@ -416,7 +570,23 @@ def rest_json(method: str, url: str, service_key: str, payload: Any, query: str 
         return json.loads(raw.decode("utf-8")) if raw else None
 
 
-def index_document(spec: SourceSpec, document: dict[str, Any], chunks: list[ChunkRecord], supabase_url: str, service_key: str) -> tuple[bool, str]:
+def vector_dimension(value: Any) -> Optional[int]:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return len(value)
+    raw = str(value).strip()
+    if raw.startswith("[") and raw.endswith("]"):
+        inner = raw[1:-1].strip()
+        return 0 if not inner else len(inner.split(","))
+    return None
+
+
+def index_document(spec: SourceSpec, document: dict[str, Any], chunks: list[ChunkRecord], supabase_url: str, service_key: str, config: EmbeddingConfig) -> tuple[bool, str]:
+    for chunk in chunks:
+        if chunk.embedding_model != config.model:
+            raise RuntimeError(f"chunk {chunk.chunk_id} has no vector from the active embedding model")
+        validate_embedding_vectors([chunk.embedding], 1, config.dimensions)
     document_rows = rest_json("POST", f"{supabase_url}/rest/v1/knowledge_documents", service_key, [document], "?on_conflict=canonical_key")
     if not isinstance(document_rows, list) or not document_rows or not document_rows[0].get("id"):
         return False, "Supabase did not return the knowledge document id"
@@ -565,18 +735,18 @@ def load_existing_entries() -> tuple[list[dict[str, Any]], dict[str, Any]]:
     return entries, manifest
 
 
-def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_key: str) -> dict[str, dict[str, Any]]:
+def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_key: str, config: EmbeddingConfig) -> dict[str, dict[str, Any]]:
     """Read existing chunk identities so a rerun embeds only missing rows."""
     found: dict[str, dict[str, Any]] = {}
     for start in range(0, len(chunk_ids), 100):
         batch = chunk_ids[start:start + 100]
         if not batch:
             continue
-        query = "?select=chunk_id,embedding_model&chunk_id=in.(" + ",".join(batch) + ")"
+        query = "?select=chunk_id,embedding_model,embedding&chunk_id=in.(" + ",".join(batch) + ")"
         rows = rest_json("GET", f"{supabase_url}/rest/v1/knowledge_chunks", service_key, None, query)
         if isinstance(rows, list):
             for row in rows:
-                if row.get("chunk_id") and row.get("embedding_model"):
+                if row.get("chunk_id") and row.get("embedding_model") == config.model and vector_dimension(row.get("embedding")) == config.dimensions:
                     found[row["chunk_id"]] = row
     return found
 
@@ -584,7 +754,7 @@ def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_ke
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extract", action="store_true", help="download and extract official sources")
-    parser.add_argument("--index", action="store_true", help="generate embeddings and upsert the shared Supabase index")
+    parser.add_argument("--index", action="store_true", help="generate embeddings and upsert the shared Supabase index after extraction")
     parser.add_argument("--index-existing", action="store_true", help="index existing verified extraction artifacts without downloading sources")
     parser.add_argument("--no-download", action="store_true", help="reuse files already present in knowledge/raw")
     args = parser.parse_args()
@@ -630,21 +800,29 @@ def main() -> int:
         if not supabase_url or not service_key:
             index_result = {"status": "blocked_missing_supabase_service_role_key", "documents": 0, "chunks": 0, "embedding_model": embedding_model}
         else:
-            complete_existing = existing_embedded_chunks([chunk.chunk_id for chunk in all_chunks], supabase_url, service_key) if all_chunks else {}
-            pending_chunks = [chunk for chunk in all_chunks if chunk.chunk_id not in complete_existing]
-            if pending_chunks:
-                embedding_model, embedding_warnings = embedding_batches(pending_chunks)
-            else:
-                embedding_model = next(iter(complete_existing.values()), {}).get("embedding_model")
-            by_id = {chunk.chunk_id: chunk for chunk in all_chunks}
-            for entry in all_entries:
-                entry["chunk_records"] = [asdict(by_id[chunk["chunk_id"]]) for chunk in entry.get("chunk_records", [])]
-            if embedding_warnings:
+            try:
+                config = embedding_config()
+                embedding_model = config.model
+                complete_existing = existing_embedded_chunks([chunk.chunk_id for chunk in all_chunks], supabase_url, service_key, config) if all_chunks else {}
+                pending_chunks = [chunk for chunk in all_chunks if chunk.chunk_id not in complete_existing]
+                if pending_chunks:
+                    generated_model, embedding_warnings = embedding_batches(pending_chunks, config)
+                    if generated_model:
+                        embedding_model = generated_model
+                by_id = {chunk.chunk_id: chunk for chunk in all_chunks}
                 for entry in all_entries:
-                    entry.setdefault("warnings", []).extend(embedding_warnings)
-            if pending_chunks and any(chunk.embedding is None for chunk in pending_chunks):
+                    entry["chunk_records"] = [asdict(by_id[chunk["chunk_id"]]) for chunk in entry.get("chunk_records", [])]
+                if embedding_warnings:
+                    for entry in all_entries:
+                        entry.setdefault("warnings", []).extend(embedding_warnings)
+            except Exception as exc:  # noqa: BLE001 - preserve a sanitized, resumable blocker
+                config = None
+                pending_chunks = []
+                complete_existing = {}
+                index_result = {"status": "blocked_embedding_configuration", "documents": 0, "chunks": 0, "embedding_model": embedding_model, "errors": [str(exc)]}
+            if config is not None and pending_chunks and any(chunk.embedding is None for chunk in pending_chunks):
                 index_result = {"status": "blocked_embedding_failure", "documents": 0, "chunks": 0, "embedding_model": embedding_model, "errors": embedding_warnings}
-            else:
+            elif config is not None:
                 indexed_documents = 0
                 indexed_chunks = 0
                 index_errors: list[str] = []
@@ -659,7 +837,7 @@ def main() -> int:
                     document.update({"retrieval_date": RETRIEVAL_DATE, "file_checksum": entry.get("file_checksum"), "source_checksum": entry.get("source_checksum", entry.get("file_checksum")), "verification_status": entry["verification_status"], "ingestion_status": "extracted", "extraction_status": entry.get("extraction_status"), "page_count": entry.get("page_count"), "extracted_text": None, "metadata": entry.get("metadata", {})})
                     pending_for_document = [ChunkRecord(**chunk) for chunk in entry.get("chunk_records", []) if chunk.get("chunk_id") not in complete_existing]
                     try:
-                        ok, detail = index_document(spec, document, pending_for_document, supabase_url, service_key)
+                        ok, detail = index_document(spec, document, pending_for_document, supabase_url, service_key, config)
                         document_result = {"key": entry["key"], "status": "indexed" if ok else "failed", "chunks": int(entry.get("chunks", 0)), "pending_chunks": len(pending_for_document), "detail": detail}
                         document_results.append(document_result)
                         if ok:

@@ -50,7 +50,9 @@ start the legacy Python server as the product backend.
   administrator-only central provider controls.
 - Bounded Legal Navigator path with official-source retrieval, reproducible
   extraction/chunking, source verification, citation metadata, and a protected
-  Supabase Edge Function. It does not ingest user evidence.
+  Supabase Edge Function. Its active embedding contract is NVIDIA NIM
+  `nvidia/nemotron-3-embed-1b` with `vector(2048)`; it does not ingest user
+  evidence.
 - Deterministic mock tests for routing, authorization, upload verification,
   duplicate handling, metadata failures, deletion, and private object paths.
 
@@ -70,8 +72,10 @@ Google OAuth authorization configured. Therefore:
   credential belongs in frontend code, database rows, logs, or this repository.
 - OCR, transcription, vision, and multimodal extraction remain later bounded
   phases. The Legal Navigator ingestion and retrieval path is implemented, but
-  no live Supabase index, embedding provider, or generated legal answer is
-  claimed until the deployment secrets and database are configured.
+  the linked project has only been verified through the NVIDIA embedding and
+  Supabase retrieval path. The configured DeepSeek V4 Flash endpoint returned
+  HTTP 410 during answer-generation smoke testing, so no generated legal
+  answer or deployed Edge Function path is claimed.
 
 ## Setup
 
@@ -146,7 +150,27 @@ GOOGLE_DRIVE_PRO_FOLDER_ID=authorized-folder-id
 GOOGLE_DRIVE_PLUS_CLIENT_ID=server-side-google-oauth-client-id
 GOOGLE_DRIVE_PLUS_CLIENT_SECRET=server-side-google-oauth-client-secret
 GOOGLE_DRIVE_PLUS_FOLDER_ID=authorized-folder-id
+
+# Legal Navigator: independent embedding and answer-generation services.
+ZENOM_EMBEDDING_PROVIDER=nvidia
+ZENOM_EMBEDDING_MODEL=nvidia/nemotron-3-embed-1b
+ZENOM_EMBEDDING_DIMENSIONS=2048
+ZENOM_EMBEDDING_BATCH_SIZE=32
+NVIDIA_API_KEY=server-side-nvidia-api-key
+ZENOM_LLM_PROVIDER=nvidia
+ZENOM_NVIDIA_CHAT_MODEL=deepseek-ai/deepseek-v4-flash
+ZENOM_GROQ_CHAT_MODEL=openai/gpt-oss-120b
+GROQ_API_KEY=server-side-groq-api-key
+# GEMINI_API_KEY is used only when Gemini is explicitly selected for embeddings.
+GEMINI_API_KEY=server-side-gemini-api-key
 ```
+
+The embedding provider is never inferred from whichever key happens to exist.
+NVIDIA is the default for both the 2048-dimensional retrieval embeddings and
+DeepSeek V4 Flash answer generation. Set `ZENOM_LLM_PROVIDER=groq` to select
+Groq answer generation independently; this does not change stored vectors or
+retrieval. Configure these values with `supabase secrets set` for deployed Edge
+Functions and in the ignored local `.env` for server-side ingestion.
 
 The OAuth start function accepts only an active administrator, creates a
 short-lived single-use state, and sends the administrator to Google. The
@@ -279,10 +303,10 @@ python -m unittest discover -s tests -v
    Plus independently without real evidence.
 3. Add original-versus-derived artifact processing and real multimodal extractors,
    preserving page/timestamp/offset provenance.
-4. Apply the legal knowledge migration, run the governed authoritative
-   ingestion with configured server-side credentials, then verify embeddings,
-   pgvector dense retrieval, rank fusion, grounded generation, and strict
-   citation validation in a synthetic Supabase project.
+4. Resolve the NVIDIA hosted DeepSeek V4 Flash availability (or explicitly
+   select and configure Groq), deploy the reviewed Edge Function, then verify
+   grounded generation and strict citation validation without substituting an
+   unapproved model.
 5. Add audit, retention, trusted-circle permissions, export review, and deletion
    reconciliation before any external sharing workflow.
 
