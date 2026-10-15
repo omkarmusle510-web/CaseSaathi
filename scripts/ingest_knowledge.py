@@ -398,14 +398,16 @@ def embedding_batches(chunks: list[ChunkRecord]) -> tuple[str | None, list[str]]
 
 
 def rest_json(method: str, url: str, service_key: str, payload: Any, query: str = "") -> Any:
+    body = None if method.upper() in {"GET", "HEAD"} or payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = Request(
         f"{url.rstrip('/')}{query}",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        data=body,
         headers={
             "Content-Type": "application/json",
+            "Accept": "application/json",
             "apikey": service_key,
             "Authorization": f"Bearer {service_key}",
-            "Prefer": "resolution=merge-duplicates,return=representation",
+            "Prefer": "resolution=merge-duplicates,return=representation" if method.upper() != "GET" else "return=representation",
         },
         method=method,
     )
@@ -511,13 +513,85 @@ def flatten_entries(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
         yield entry
 
 
+def load_existing_entries() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load only already-extracted, verified entries without contacting sources."""
+    if not MANIFEST_PATH.is_file():
+        raise RuntimeError(f"knowledge manifest not found: {MANIFEST_PATH}")
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    entries: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for entry in manifest.get("documents", []):
+        if entry.get("verification_status") not in {"verified_official", "verified_internal"}:
+            continue
+        key = entry.get("key")
+        if not key:
+            skipped.append({"key": "unknown", "reason": "manifest entry has no key"})
+            continue
+        extraction_status = entry.get("extraction_status")
+        if extraction_status not in {"native_text", "native_text_with_ocr_gaps"}:
+            skipped.append({"key": key, "reason": f"unsupported extraction status: {extraction_status}"})
+            continue
+        spec = SourceSpec(**{field_name: entry[field_name] for field_name in SourceSpec.__dataclass_fields__ if field_name in entry})
+        if spec.source_url.startswith("workspace://"):
+            guidance_path = GUIDANCE_DIR / f"{key}.md"
+            if not guidance_path.is_file():
+                skipped.append({"key": key, "reason": f"guidance file not found: {guidance_path}"})
+                continue
+            text = canonicalize(guidance_path.read_text(encoding="utf-8"))
+            checksum = sha256_text(text)
+            pages = [{"page": None, "text": text}]
+        else:
+            extracted_path = EXTRACTED_DIR / f"{key}.json"
+            if not extracted_path.is_file():
+                skipped.append({"key": key, "reason": f"extraction report not found: {extracted_path}"})
+                continue
+            extracted = json.loads(extracted_path.read_text(encoding="utf-8"))
+            checksum = extracted.get("file_checksum")
+            pages = extracted.get("pages")
+            if not checksum or not isinstance(pages, list):
+                skipped.append({"key": key, "reason": "extraction report has no checksum or pages"})
+                continue
+            if entry.get("file_checksum") and checksum != entry["file_checksum"]:
+                skipped.append({"key": key, "reason": "manifest and extraction checksums differ"})
+                continue
+        chunks = build_chunks(spec, pages, checksum)
+        expected_chunks = int(entry.get("chunks") or 0)
+        if len(chunks) != expected_chunks:
+            skipped.append({"key": key, "reason": f"chunk count changed: manifest={expected_chunks}, rebuilt={len(chunks)}"})
+            continue
+        entries.append({**entry, "chunk_records": [asdict(chunk) for chunk in chunks]})
+    if skipped:
+        manifest = {**manifest, "index_skipped": skipped}
+    return entries, manifest
+
+
+def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_key: str) -> dict[str, dict[str, Any]]:
+    """Read existing chunk identities so a rerun embeds only missing rows."""
+    found: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(chunk_ids), 100):
+        batch = chunk_ids[start:start + 100]
+        if not batch:
+            continue
+        query = "?select=chunk_id,embedding_model&chunk_id=in.(" + ",".join(batch) + ")"
+        rows = rest_json("GET", f"{supabase_url}/rest/v1/knowledge_chunks", service_key, None, query)
+        if isinstance(rows, list):
+            for row in rows:
+                if row.get("chunk_id") and row.get("embedding_model"):
+                    found[row["chunk_id"]] = row
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extract", action="store_true", help="download and extract official sources")
     parser.add_argument("--index", action="store_true", help="generate embeddings and upsert the shared Supabase index")
+    parser.add_argument("--index-existing", action="store_true", help="index existing verified extraction artifacts without downloading sources")
     parser.add_argument("--no-download", action="store_true", help="reuse files already present in knowledge/raw")
     args = parser.parse_args()
-    if not args.extract and not args.index:
+    if args.index_existing:
+        args.index = True
+        args.extract = False
+    elif not args.extract and not args.index:
         args.extract = True
     for directory in (RAW_DIR, EXTRACTED_DIR, GUIDANCE_DIR):
         directory.mkdir(parents=True, exist_ok=True)
@@ -525,31 +599,30 @@ def main() -> int:
         print("Missing required Python dependencies: install pypdf and beautifulsoup4.", file=sys.stderr)
         return 2
 
-    entries: list[dict[str, Any]] = []
-    for spec in source_specs():
-        print(f"Processing {spec.key}…", flush=True)
-        entries.append(process_source(spec, no_download=args.no_download))
-    for path in sorted(GUIDANCE_DIR.glob("*.md")):
-        spec = SourceSpec(path.stem, path.stem.replace("-", " ").title(), "Zenom", f"workspace://knowledge/guidance/{path.name}", "zenom_guidance", kind="html", expected_terms=["Zenom-authored guidance"])
-        text = canonicalize(path.read_text(encoding="utf-8"))
-        checksum = sha256_text(text)
-        pages = [{"page": None, "text": text}]
-        chunks = build_chunks(spec, pages, checksum)
-        entries.append({**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "file_checksum": checksum, "source_checksum": checksum, "verification_status": "verified_internal", "extraction_status": "native_text", "page_count": 0, "text_chars": len(text), "chunks": len(chunks), "warnings": [], "chunk_records": [asdict(chunk) for chunk in chunks]})
+    if args.index_existing:
+        try:
+            entries, existing_manifest = load_existing_entries()
+        except Exception as exc:  # noqa: BLE001
+            print(f"Cannot index existing knowledge: {exc}", file=sys.stderr)
+            return 2
+    else:
+        existing_manifest = None
+        entries = []
+        for spec in source_specs():
+            print(f"Processing {spec.key}…", flush=True)
+            entries.append(process_source(spec, no_download=args.no_download))
+        for path in sorted(GUIDANCE_DIR.glob("*.md")):
+            spec = SourceSpec(path.stem, path.stem.replace("-", " ").title(), "Zenom", f"workspace://knowledge/guidance/{path.name}", "zenom_guidance", kind="html", expected_terms=["Zenom-authored guidance"])
+            text = canonicalize(path.read_text(encoding="utf-8"))
+            checksum = sha256_text(text)
+            pages = [{"page": None, "text": text}]
+            chunks = build_chunks(spec, pages, checksum)
+            entries.append({**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "file_checksum": checksum, "source_checksum": checksum, "verification_status": "verified_internal", "extraction_status": "native_text", "page_count": 0, "text_chars": len(text), "chunks": len(chunks), "warnings": [], "chunk_records": [asdict(chunk) for chunk in chunks]})
 
     all_entries = list(flatten_entries({"children": entries}))
     embedding_warnings: list[str] = []
     all_chunks = [ChunkRecord(**chunk) for entry in all_entries for chunk in entry.get("chunk_records", [])]
     embedding_model = None
-    if args.index and all_chunks:
-        embedding_model, embedding_warnings = embedding_batches(all_chunks)
-        by_id = {chunk.chunk_id: chunk for chunk in all_chunks}
-        for entry in all_entries:
-            entry["chunk_records"] = [asdict(by_id[chunk["chunk_id"]]) for chunk in entry.get("chunk_records", [])]
-    if embedding_warnings:
-        for entry in all_entries:
-            entry.setdefault("warnings", []).extend(embedding_warnings)
-
     supabase_url = env("SUPABASE_URL") or env("VITE_SUPABASE_URL")
     service_key = env("SUPABASE_SERVICE_ROLE_KEY")
     index_result = {"status": "not_requested", "documents": 0, "chunks": 0, "embedding_model": embedding_model}
@@ -557,36 +630,59 @@ def main() -> int:
         if not supabase_url or not service_key:
             index_result = {"status": "blocked_missing_supabase_service_role_key", "documents": 0, "chunks": 0, "embedding_model": embedding_model}
         else:
-            indexed_documents = 0
-            indexed_chunks = 0
-            index_errors: list[str] = []
+            complete_existing = existing_embedded_chunks([chunk.chunk_id for chunk in all_chunks], supabase_url, service_key) if all_chunks else {}
+            pending_chunks = [chunk for chunk in all_chunks if chunk.chunk_id not in complete_existing]
+            if pending_chunks:
+                embedding_model, embedding_warnings = embedding_batches(pending_chunks)
+            else:
+                embedding_model = next(iter(complete_existing.values()), {}).get("embedding_model")
+            by_id = {chunk.chunk_id: chunk for chunk in all_chunks}
             for entry in all_entries:
-                if entry.get("verification_status") not in {"verified_official", "verified_internal"}:
-                    continue
-                spec = SourceSpec(**{key: entry[key] for key in SourceSpec.__dataclass_fields__ if key in entry})
-                document = {key: entry.get(key) for key in ("canonical_key", "title", "short_title", "source_url", "publisher", "document_type", "jurisdiction", "version", "publication_date")}
-                document["canonical_key"] = entry["key"]
-                document["source_url"] = entry.get("source_url_final", entry["source_url"])
-                document.update({"retrieval_date": RETRIEVAL_DATE, "file_checksum": entry.get("file_checksum"), "source_checksum": entry.get("source_checksum", entry.get("file_checksum")), "verification_status": entry["verification_status"], "ingestion_status": "extracted", "extraction_status": entry.get("extraction_status"), "page_count": entry.get("page_count"), "extracted_text": None, "metadata": entry.get("metadata", {})})
-                try:
-                    ok, detail = index_document(spec, document, [ChunkRecord(**chunk) for chunk in entry.get("chunk_records", [])], supabase_url, service_key)
-                    if ok:
-                        indexed_documents += 1
-                        indexed_chunks += int(entry.get("chunks", 0))
-                    else:
-                        index_errors.append(f"{entry['key']}: {detail}")
-                except Exception as exc:  # noqa: BLE001
-                    index_errors.append(f"{entry['key']}: {exc}")
-            index_result = {"status": "indexed" if not index_errors else "indexed_with_errors", "documents": indexed_documents, "chunks": indexed_chunks, "embedding_model": embedding_model, "errors": index_errors}
+                entry["chunk_records"] = [asdict(by_id[chunk["chunk_id"]]) for chunk in entry.get("chunk_records", [])]
+            if embedding_warnings:
+                for entry in all_entries:
+                    entry.setdefault("warnings", []).extend(embedding_warnings)
+            if pending_chunks and any(chunk.embedding is None for chunk in pending_chunks):
+                index_result = {"status": "blocked_embedding_failure", "documents": 0, "chunks": 0, "embedding_model": embedding_model, "errors": embedding_warnings}
+            else:
+                indexed_documents = 0
+                indexed_chunks = 0
+                index_errors: list[str] = []
+                document_results: list[dict[str, Any]] = []
+                for entry in all_entries:
+                    if entry.get("verification_status") not in {"verified_official", "verified_internal"}:
+                        continue
+                    spec = SourceSpec(**{key: entry[key] for key in SourceSpec.__dataclass_fields__ if key in entry})
+                    document = {key: entry.get(key) for key in ("canonical_key", "title", "short_title", "source_url", "publisher", "document_type", "jurisdiction", "version", "publication_date")}
+                    document["canonical_key"] = entry["key"]
+                    document["source_url"] = entry.get("source_url_final", entry["source_url"])
+                    document.update({"retrieval_date": RETRIEVAL_DATE, "file_checksum": entry.get("file_checksum"), "source_checksum": entry.get("source_checksum", entry.get("file_checksum")), "verification_status": entry["verification_status"], "ingestion_status": "extracted", "extraction_status": entry.get("extraction_status"), "page_count": entry.get("page_count"), "extracted_text": None, "metadata": entry.get("metadata", {})})
+                    pending_for_document = [ChunkRecord(**chunk) for chunk in entry.get("chunk_records", []) if chunk.get("chunk_id") not in complete_existing]
+                    try:
+                        ok, detail = index_document(spec, document, pending_for_document, supabase_url, service_key)
+                        document_result = {"key": entry["key"], "status": "indexed" if ok else "failed", "chunks": int(entry.get("chunks", 0)), "pending_chunks": len(pending_for_document), "detail": detail}
+                        document_results.append(document_result)
+                        if ok:
+                            indexed_documents += 1
+                            indexed_chunks += int(entry.get("chunks", 0))
+                        else:
+                            index_errors.append(f"{entry['key']}: {detail}")
+                    except Exception as exc:  # noqa: BLE001
+                        index_errors.append(f"{entry['key']}: {exc}")
+                        document_results.append({"key": entry["key"], "status": "failed", "chunks": int(entry.get("chunks", 0)), "pending_chunks": len(pending_for_document), "detail": str(exc)})
+                index_result = {"status": "indexed" if not index_errors else "indexed_with_errors", "documents": indexed_documents, "chunks": indexed_chunks, "embedding_model": embedding_model, "errors": index_errors, "documents_detail": document_results}
 
-    summary = {
-        "retrieval_date": RETRIEVAL_DATE,
-        "chunking_version": CHUNKING_VERSION,
-        "embedding_model": embedding_model,
-        "embedding_warnings": embedding_warnings,
-        "index": index_result,
-        "documents": [{key: value for key, value in entry.items() if key != "chunk_records"} for entry in entries for value in flatten_entries(entry)],
-    }
+    if args.index_existing and existing_manifest is not None:
+        summary = {**existing_manifest, "retrieval_date": RETRIEVAL_DATE, "chunking_version": CHUNKING_VERSION, "embedding_model": embedding_model, "embedding_warnings": embedding_warnings, "index": index_result}
+    else:
+        summary = {
+            "retrieval_date": RETRIEVAL_DATE,
+            "chunking_version": CHUNKING_VERSION,
+            "embedding_model": embedding_model,
+            "embedding_warnings": embedding_warnings,
+            "index": index_result,
+            "documents": [{key: value for key, value in entry.items() if key != "chunk_records"} for entry in entries for value in flatten_entries(entry)],
+        }
     MANIFEST_PATH.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     total_documents = len(all_entries)
     total_chunks = sum(int(entry.get("chunks", 0)) for entry in all_entries)
