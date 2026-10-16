@@ -1,0 +1,529 @@
+typedef JsonMap = Map<String, dynamic>;
+
+String stringValue(dynamic value, [String fallback = '']) {
+  return value is String ? value : fallback;
+}
+
+String? nullableString(dynamic value) {
+  final result = stringValue(value).trim();
+  return result.isEmpty ? null : result;
+}
+
+DateTime? dateValue(dynamic value) {
+  final text = nullableString(value);
+  return text == null ? null : DateTime.tryParse(text);
+}
+
+JsonMap mapValue(dynamic value) {
+  return value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+}
+
+List<JsonMap> mapList(dynamic value) {
+  if (value is! List) return const <JsonMap>[];
+  return value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+}
+
+class CaseRecord {
+  const CaseRecord({
+    required this.id,
+    required this.ownerId,
+    required this.title,
+    required this.description,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String ownerId;
+  final String title;
+  final String description;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  factory CaseRecord.fromJson(JsonMap json) => CaseRecord(
+        id: stringValue(json['id']),
+        ownerId: stringValue(json['owner_id']),
+        title: stringValue(json['title'], 'Untitled case'),
+        description: stringValue(json['description']),
+        createdAt: dateValue(json['created_at']),
+        updatedAt: dateValue(json['updated_at']),
+      );
+}
+
+class IncidentRecord {
+  const IncidentRecord({
+    required this.id,
+    required this.caseId,
+    required this.title,
+    required this.description,
+    required this.occurrenceCertainty,
+    this.occurredAt,
+    this.createdAt,
+  });
+
+  final String id;
+  final String caseId;
+  final String title;
+  final String description;
+  final String occurrenceCertainty;
+  final DateTime? occurredAt;
+  final DateTime? createdAt;
+
+  factory IncidentRecord.fromJson(JsonMap json) => IncidentRecord(
+        id: stringValue(json['id']),
+        caseId: stringValue(json['case_id']),
+        title: stringValue(json['title'], 'Untitled incident'),
+        description: stringValue(json['description']),
+        occurrenceCertainty: stringValue(json['occurrence_certainty'], 'uncertain'),
+        occurredAt: dateValue(json['occurred_at']),
+        createdAt: dateValue(json['created_at']),
+      );
+}
+
+class TimelineEventRecord {
+  const TimelineEventRecord({
+    required this.id,
+    required this.caseId,
+    required this.label,
+    required this.certainty,
+    required this.provenance,
+    this.incidentId,
+    this.happenedAt,
+    this.createdAt,
+  });
+
+  final String id;
+  final String caseId;
+  final String? incidentId;
+  final String label;
+  final DateTime? happenedAt;
+  final String certainty;
+  final JsonMap provenance;
+  final DateTime? createdAt;
+
+  factory TimelineEventRecord.fromJson(JsonMap json) => TimelineEventRecord(
+        id: stringValue(json['id']),
+        caseId: stringValue(json['case_id']),
+        incidentId: nullableString(json['incident_id']),
+        label: stringValue(json['label'], 'Untitled event'),
+        happenedAt: dateValue(json['happened_at']),
+        certainty: stringValue(json['certainty'], 'uncertain'),
+        provenance: mapValue(json['provenance']),
+        createdAt: dateValue(json['created_at']),
+      );
+}
+
+class EvidenceStorageObject {
+  const EvidenceStorageObject({
+    required this.storageProviderId,
+    required this.storageAccountId,
+    required this.providerObjectRef,
+    this.providerObjectVersion,
+    this.objectMimeType,
+    this.objectSizeBytes,
+    this.objectSha256,
+  });
+
+  final String storageProviderId;
+  final String storageAccountId;
+  final String providerObjectRef;
+  final String? providerObjectVersion;
+  final String? objectMimeType;
+  final int? objectSizeBytes;
+  final String? objectSha256;
+
+  factory EvidenceStorageObject.fromJson(JsonMap json) => EvidenceStorageObject(
+        storageProviderId: stringValue(json['storage_provider_id']),
+        storageAccountId: stringValue(json['storage_account_id']),
+        providerObjectRef: stringValue(json['provider_object_ref']),
+        providerObjectVersion: nullableString(json['provider_object_version']),
+        objectMimeType: nullableString(json['object_mime_type']),
+        objectSizeBytes: (json['object_size_bytes'] as num?)?.toInt(),
+        objectSha256: nullableString(json['object_sha256']),
+      );
+}
+
+class EvidenceRecord {
+  const EvidenceRecord({
+    required this.evidenceId,
+    required this.ownerId,
+    required this.caseId,
+    required this.originalFilename,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.sha256,
+    required this.processingStatus,
+    required this.reviewStatus,
+    required this.storageStatus,
+    this.incidentId,
+    this.eventTime,
+    this.importedAt,
+    this.deletedAt,
+    this.createdAt,
+    this.storageObject,
+  });
+
+  final String evidenceId;
+  final String ownerId;
+  final String caseId;
+  final String? incidentId;
+  final String originalFilename;
+  final String mimeType;
+  final int sizeBytes;
+  final String sha256;
+  final String processingStatus;
+  final String reviewStatus;
+  final String storageStatus;
+  final DateTime? eventTime;
+  final DateTime? importedAt;
+  final DateTime? deletedAt;
+  final DateTime? createdAt;
+  final EvidenceStorageObject? storageObject;
+
+  factory EvidenceRecord.fromJson(JsonMap json) {
+    final rawObject = json['evidence_storage_objects'];
+    final objectMap = rawObject is List
+        ? (rawObject.whereType<Map>().isEmpty ? null : Map<String, dynamic>.from(rawObject.whereType<Map>().first))
+        : rawObject is Map
+            ? Map<String, dynamic>.from(rawObject)
+            : null;
+    return EvidenceRecord(
+      evidenceId: stringValue(json['evidence_id']),
+      ownerId: stringValue(json['owner_id']),
+      caseId: stringValue(json['case_id']),
+      incidentId: nullableString(json['incident_id']),
+      originalFilename: stringValue(json['original_filename'], 'evidence'),
+      mimeType: stringValue(json['mime_type'], 'application/octet-stream'),
+      sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
+      sha256: stringValue(json['sha256']),
+      processingStatus: stringValue(json['processing_status'], 'user_review_required'),
+      reviewStatus: stringValue(json['review_status'], 'user_review_required'),
+      storageStatus: stringValue(json['storage_status'], 'pending_upload'),
+      eventTime: dateValue(json['event_time']),
+      importedAt: dateValue(json['imported_at']),
+      deletedAt: dateValue(json['deleted_at']),
+      createdAt: dateValue(json['created_at']),
+      storageObject: objectMap == null ? null : EvidenceStorageObject.fromJson(objectMap),
+    );
+  }
+}
+
+class WorkspaceData {
+  const WorkspaceData({
+    required this.cases,
+    required this.incidents,
+    required this.timeline,
+    required this.evidence,
+  });
+
+  const WorkspaceData.empty()
+      : cases = const <CaseRecord>[],
+        incidents = const <IncidentRecord>[],
+        timeline = const <TimelineEventRecord>[],
+        evidence = const <EvidenceRecord>[];
+
+  final List<CaseRecord> cases;
+  final List<IncidentRecord> incidents;
+  final List<TimelineEventRecord> timeline;
+  final List<EvidenceRecord> evidence;
+
+  factory WorkspaceData.fromJson(JsonMap json) => WorkspaceData(
+        cases: mapList(json['cases']).map(CaseRecord.fromJson).toList(),
+        incidents: mapList(json['incidents']).map(IncidentRecord.fromJson).toList(),
+        timeline: mapList(json['timeline']).map(TimelineEventRecord.fromJson).toList(),
+        evidence: mapList(json['evidence']).map(EvidenceRecord.fromJson).toList(),
+      );
+}
+
+class CaseDetail {
+  const CaseDetail({required this.caseRecord, required this.incidents, required this.timeline, required this.evidence});
+
+  final CaseRecord caseRecord;
+  final List<IncidentRecord> incidents;
+  final List<TimelineEventRecord> timeline;
+  final List<EvidenceRecord> evidence;
+
+  factory CaseDetail.fromJson(JsonMap json) => CaseDetail(
+        caseRecord: CaseRecord.fromJson(mapValue(json['case'])),
+        incidents: mapList(json['incidents']).map(IncidentRecord.fromJson).toList(),
+        timeline: mapList(json['timeline']).map(TimelineEventRecord.fromJson).toList(),
+        evidence: mapList(json['evidence']).map(EvidenceRecord.fromJson).toList(),
+      );
+}
+
+class EvidenceActionResult {
+  const EvidenceActionResult({required this.evidenceId, required this.status, required this.message});
+
+  final String evidenceId;
+  final String status;
+  final String message;
+
+  factory EvidenceActionResult.fromJson(JsonMap json) => EvidenceActionResult(
+        evidenceId: stringValue(json['evidenceId']),
+        status: stringValue(json['status']),
+        message: stringValue(json['message']),
+      );
+}
+
+class EvidenceUploadResult {
+  const EvidenceUploadResult({
+    required this.status,
+    this.message,
+    this.evidenceId,
+    this.sha256,
+    this.sizeBytes,
+    this.routingPolicy,
+  });
+
+  final String status;
+  final String? message;
+  final String? evidenceId;
+  final String? sha256;
+  final int? sizeBytes;
+  final String? routingPolicy;
+
+  factory EvidenceUploadResult.fromJson(JsonMap json) => EvidenceUploadResult(
+        status: stringValue(json['status']),
+        message: nullableString(json['message']),
+        evidenceId: nullableString(json['evidenceId']),
+        sha256: nullableString(json['sha256']),
+        sizeBytes: (json['sizeBytes'] as num?)?.toInt(),
+        routingPolicy: nullableString(json['routingPolicy']),
+      );
+}
+
+class AdminCapability {
+  const AdminCapability({required this.id, required this.allowed, this.reason});
+
+  final String id;
+  final bool allowed;
+  final String? reason;
+
+  factory AdminCapability.fromJson(JsonMap json) => AdminCapability(
+        id: stringValue(json['id'], 'storage_admin'),
+        allowed: json['allowed'] == true,
+        reason: nullableString(json['reason']),
+      );
+}
+
+class StorageProviderCapability {
+  const StorageProviderCapability({
+    required this.id,
+    required this.status,
+    this.accountId,
+    this.privateAccess,
+    this.quotaModel,
+    this.reason,
+  });
+
+  final String id;
+  final String status;
+  final String? accountId;
+  final bool? privateAccess;
+  final String? quotaModel;
+  final String? reason;
+
+  factory StorageProviderCapability.fromJson(JsonMap json) => StorageProviderCapability(
+        id: stringValue(json['id']),
+        status: stringValue(json['status']),
+        accountId: nullableString(json['accountId']),
+        privateAccess: json['privateAccess'] is bool ? json['privateAccess'] as bool : null,
+        quotaModel: nullableString(json['quotaModel']),
+        reason: nullableString(json['reason']),
+      );
+}
+
+class ExternalRoutingStatus {
+  const ExternalRoutingStatus({
+    required this.enabledByPolicy,
+    required this.consentRequired,
+    required this.status,
+    this.providerId,
+    this.reason,
+    this.privacyPolicyId,
+  });
+
+  final bool enabledByPolicy;
+  final bool consentRequired;
+  final String status;
+  final String? providerId;
+  final String? reason;
+  final String? privacyPolicyId;
+
+  factory ExternalRoutingStatus.fromJson(JsonMap json) => ExternalRoutingStatus(
+        enabledByPolicy: json['enabledByPolicy'] == true,
+        consentRequired: json['consentRequired'] != false,
+        status: stringValue(json['status'], 'not_configured'),
+        providerId: nullableString(json['providerId']),
+        reason: nullableString(json['reason']),
+        privacyPolicyId: nullableString(json['privacyPolicyId']),
+      );
+}
+
+class StorageStatus {
+  const StorageStatus({
+    this.adminCapability,
+    this.defaultStorage,
+    required this.externalRouting,
+    required this.providers,
+  });
+
+  final AdminCapability? adminCapability;
+  final StorageProviderCapability? defaultStorage;
+  final ExternalRoutingStatus externalRouting;
+  final List<StorageProviderCapability> providers;
+
+  factory StorageStatus.fromJson(JsonMap json) {
+    final defaultStorage = json['defaultStorage'];
+    return StorageStatus(
+      adminCapability: json['adminCapability'] is Map
+          ? AdminCapability.fromJson(mapValue(json['adminCapability']))
+          : null,
+      defaultStorage: defaultStorage is Map ? StorageProviderCapability.fromJson(mapValue(defaultStorage)) : null,
+      externalRouting: ExternalRoutingStatus.fromJson(mapValue(json['externalRouting'])),
+      providers: mapList(json['providers']).map(StorageProviderCapability.fromJson).toList(),
+    );
+  }
+}
+
+class LegalTriage {
+  const LegalTriage({required this.blocked, required this.decision, this.message});
+
+  final bool blocked;
+  final String decision;
+  final String? message;
+
+  factory LegalTriage.fromJson(JsonMap json) => LegalTriage(
+        blocked: json['blocked'] == true,
+        decision: stringValue(json['decision']),
+        message: nullableString(json['message']),
+      );
+}
+
+class LegalClaim {
+  const LegalClaim({required this.text, required this.citationChunkIds});
+
+  final String text;
+  final List<String> citationChunkIds;
+
+  factory LegalClaim.fromJson(JsonMap json) => LegalClaim(
+        text: stringValue(json['text']),
+        citationChunkIds: (json['citation_chunk_ids'] is List)
+            ? (json['citation_chunk_ids'] as List).whereType<String>().toList()
+            : const <String>[],
+      );
+}
+
+class LegalAnswer {
+  const LegalAnswer({required this.status, this.text, required this.claims});
+
+  final String status;
+  final String? text;
+  final List<LegalClaim> claims;
+
+  factory LegalAnswer.fromJson(JsonMap json) => LegalAnswer(
+        status: stringValue(json['status'], 'unavailable'),
+        text: nullableString(json['text']),
+        claims: mapList(json['claims']).map(LegalClaim.fromJson).toList(),
+      );
+}
+
+class LegalCitation {
+  const LegalCitation({
+    required this.citationId,
+    required this.chunkId,
+    required this.title,
+    required this.section,
+    required this.sourceUrl,
+    required this.publisher,
+    required this.quote,
+    this.page,
+    this.documentType,
+  });
+
+  final String citationId;
+  final String chunkId;
+  final String title;
+  final String section;
+  final String sourceUrl;
+  final String publisher;
+  final String quote;
+  final String? page;
+  final String? documentType;
+
+  factory LegalCitation.fromJson(JsonMap json) => LegalCitation(
+        citationId: stringValue(json['citation_id']),
+        chunkId: stringValue(json['chunk_id']),
+        title: stringValue(json['title'], 'Source'),
+        section: stringValue(json['section'], 'Source passage'),
+        sourceUrl: stringValue(json['source_url']),
+        publisher: stringValue(json['publisher']),
+        quote: stringValue(json['quote']),
+        page: nullableString(json['page']),
+        documentType: nullableString(json['document_type']),
+      );
+}
+
+class LegalRetrieval {
+  const LegalRetrieval({required this.status, this.count, this.embeddingProvider, this.embeddingModel});
+
+  final String status;
+  final int? count;
+  final String? embeddingProvider;
+  final String? embeddingModel;
+
+  factory LegalRetrieval.fromJson(JsonMap json) => LegalRetrieval(
+        status: stringValue(json['status'], 'unknown'),
+        count: (json['count'] as num?)?.toInt(),
+        embeddingProvider: nullableString(json['embedding_provider']),
+        embeddingModel: nullableString(json['embedding_model']),
+      );
+}
+
+class LegalNavigatorResult {
+  const LegalNavigatorResult({
+    required this.query,
+    required this.triage,
+    required this.answer,
+    required this.citations,
+    required this.retrieval,
+    required this.warnings,
+  });
+
+  final String query;
+  final LegalTriage triage;
+  final LegalAnswer answer;
+  final List<LegalCitation> citations;
+  final LegalRetrieval retrieval;
+  final List<String> warnings;
+
+  factory LegalNavigatorResult.fromJson(JsonMap json) => LegalNavigatorResult(
+        query: stringValue(json['query']),
+        triage: LegalTriage.fromJson(mapValue(json['triage'])),
+        answer: LegalAnswer.fromJson(mapValue(json['answer'])),
+        citations: mapList(json['citations']).map(LegalCitation.fromJson).toList(),
+        retrieval: LegalRetrieval.fromJson(mapValue(json['retrieval'])),
+        warnings: (json['warnings'] is List) ? (json['warnings'] as List).whereType<String>().toList() : const <String>[],
+      );
+}
+
+class DriveAuthorization {
+  const DriveAuthorization({required this.provider, required this.authorizationUrl, this.expiresAt});
+
+  final String provider;
+  final String authorizationUrl;
+  final DateTime? expiresAt;
+
+  factory DriveAuthorization.fromJson(JsonMap json) => DriveAuthorization(
+        provider: stringValue(json['provider']),
+        authorizationUrl: stringValue(json['authorizationUrl']),
+        expiresAt: dateValue(json['expiresAt']),
+      );
+}
+
+class DownloadedEvidence {
+  const DownloadedEvidence({required this.bytes, required this.filename});
+
+  final List<int> bytes;
+  final String filename;
+}
