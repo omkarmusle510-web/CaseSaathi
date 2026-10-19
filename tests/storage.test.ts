@@ -237,5 +237,34 @@ test("Supabase adapter uses a private, non-overwriting, evidence-scoped object p
   const provider = new SupabaseStorageAdapter(bucket, "zenom-evidence", "supabase-project-ref");
   const object = await provider.upload(baseInput());
   assert.match(object.objectRef, /^11111111-1111-4111-8111-111111111111\/22222222-2222-4222-8222-222222222222\/9a4a8d6d-/);
+  assert.equal(object.evidenceId, baseInput().evidenceId);
   assert.equal((await provider.authorizedAccess(object.objectRef, 60)).startsWith("https://private.example/"), true);
+});
+
+test("Google Drive adapter preserves the evidence marker used for safe cleanup", async () => {
+  const input = baseInput("google_drive_pro");
+  const file = {
+    id: "drive-file-1",
+    size: String(input.sizeBytes),
+    mimeType: input.mimeType,
+    version: "7",
+    appProperties: {
+      zenomEvidenceId: input.evidenceId,
+      zenomSha256: input.sha256,
+      zenomSizeBytes: String(input.sizeBytes),
+    },
+  };
+  const provider = new GoogleDriveAdapter({
+    providerId: "google_drive_pro",
+    accountId: "drive-synthetic-account",
+    auth: { status: async () => ({ authorized: true }), accessToken: async () => "synthetic-access-token" },
+    fetchImpl: async (url) => {
+      if (String(url).includes("/files?q=")) return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      return new Response(JSON.stringify(file), { status: 200 });
+    },
+  });
+
+  const uploaded = await provider.upload(input);
+  assert.equal(uploaded.evidenceId, input.evidenceId);
+  assert.equal((await provider.stat(uploaded.objectRef))?.evidenceId, input.evidenceId);
 });

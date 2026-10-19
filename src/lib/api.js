@@ -121,3 +121,7 @@ export async function startDriveAuthorization(provider) {
 export async function disconnectDrive(provider) {
   return invokeEdgeFunction("google-drive-admin", { action: "disconnect", provider });
 }
+
+export async function deleteAccount() {
+  return invokeEdgeFunction("account-delete", {});
+}

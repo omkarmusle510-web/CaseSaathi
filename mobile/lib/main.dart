@@ -12,7 +12,8 @@ const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final configured = _supabaseUrl.trim().isNotEmpty && _supabaseAnonKey.trim().isNotEmpty;
+  final configured =
+      _supabaseUrl.trim().isNotEmpty && _supabaseAnonKey.trim().isNotEmpty;
   ZenomController? controller;
   String? initializationError;
 
@@ -20,8 +21,9 @@ Future<void> main() async {
     try {
       await Supabase.initialize(
         url: _supabaseUrl,
-        anonKey: _supabaseAnonKey,
-        authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce),
+        publishableKey: _supabaseAnonKey,
+        authOptions:
+            const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce),
       );
       controller = ZenomController(
         configured: true,
@@ -33,11 +35,13 @@ Future<void> main() async {
       );
       await controller.initialize();
     } catch (error) {
-      initializationError = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+      initializationError =
+          error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
     }
   }
 
-  runApp(ZenomApp(controller: controller, configurationError: initializationError));
+  runApp(ZenomApp(
+      controller: controller, configurationError: initializationError));
 }
 
 class ZenomApp extends StatelessWidget {
@@ -52,7 +56,9 @@ class ZenomApp extends StatelessWidget {
       title: 'Zenom',
       debugShowCheckedModeBanner: false,
       theme: ZenomTheme.light(),
-      home: controller == null ? ConfigurationUnavailableScreen(error: configurationError) : AuthGate(controller: controller!),
+      home: controller == null
+          ? ConfigurationUnavailableScreen(error: configurationError)
+          : AuthGate(controller: controller!),
     );
   }
 }
@@ -77,24 +83,47 @@ class ConfigurationUnavailableScreen extends StatelessWidget {
                   const ZenomLogo(),
                   const SizedBox(height: 48),
                   const Eyebrow('CONFIGURATION REQUIRED'),
-                  Text('Supabase is not configured.', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.7)),
+                  Text('Supabase is not configured.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineMedium
+                          ?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.7)),
                   const SizedBox(height: 10),
-                  const Text('Add the public Supabase URL and anon key at runtime before using protected case operations. No local mock records are created in this state.', style: TextStyle(color: ZenomColors.muted, fontSize: 13, height: 1.65)),
+                  const Text(
+                      'Add the public Supabase URL and anon key at runtime before using protected case operations. No local mock records are created in this state.',
+                      style: TextStyle(
+                          color: ZenomColors.muted,
+                          fontSize: 13,
+                          height: 1.65)),
                   const SizedBox(height: 20),
                   ZenomPanel(
                     eyebrow: 'PUBLIC VALUES ONLY',
                     title: 'Start the app with --dart-define',
                     child: const SelectableText(
                       'flutter run --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co --dart-define=SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY',
-                      style: TextStyle(color: ZenomColors.inkSecondary, fontSize: 12, height: 1.6, fontFamily: 'monospace'),
+                      style: TextStyle(
+                          color: ZenomColors.inkSecondary,
+                          fontSize: 12,
+                          height: 1.6,
+                          fontFamily: 'monospace'),
                     ),
                   ),
                   if (error != null && error!.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 14),
-                    ZenomNotice(message: 'Supabase initialization was unavailable: $error', type: NoticeType.error),
+                    ZenomNotice(
+                        message:
+                            'Supabase initialization was unavailable: $error',
+                        type: NoticeType.error),
                   ],
                   const SizedBox(height: 12),
-                  const Text('See mobile/README.md for the magic-link redirect setup and the exact backend functions used by this client.', style: TextStyle(color: ZenomColors.mutedLight, fontSize: 10, height: 1.55)),
+                  const Text(
+                      'See mobile/README.md for the magic-link redirect setup and the exact backend functions used by this client.',
+                      style: TextStyle(
+                          color: ZenomColors.mutedLight,
+                          fontSize: 10,
+                          height: 1.55)),
                 ],
               ),
             ),

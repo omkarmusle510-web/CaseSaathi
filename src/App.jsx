@@ -4,6 +4,7 @@ import {
   addTimelineEvent,
   askLegalNavigator,
   createCaseRecord,
+  deleteAccount,
   deleteEvidence,
   disconnectDrive,
   downloadEvidence,
@@ -29,14 +30,14 @@ const SECONDARY_VIEWS = [
 ];
 
 const STORAGE_STATUS_COPY = {
-  uploaded: { label: "Stored and verified", tone: "ready" },
-  already_exists: { label: "Already stored and verified", tone: "ready" },
-  pending_upload: { label: "Upload pending verification", tone: "pending" },
-  upload_failed: { label: "Storage could not be verified", tone: "error" },
-  reconciliation_required: { label: "Storage needs reconciliation", tone: "pending" },
-  deletion_pending: { label: "Deletion pending verification", tone: "pending" },
-  deleted: { label: "Deleted from storage", tone: "muted" },
-  deletion_failed: { label: "Deletion needs review", tone: "error" },
+  uploaded: { label: "Available", tone: "ready" },
+  already_exists: { label: "Available", tone: "ready" },
+  pending_upload: { label: "Processing", tone: "pending" },
+  upload_failed: { label: "Needs review", tone: "error" },
+  reconciliation_required: { label: "Needs review", tone: "pending" },
+  deletion_pending: { label: "Removing", tone: "pending" },
+  deleted: { label: "Removed", tone: "muted" },
+  deletion_failed: { label: "Needs review", tone: "error" },
 };
 
 const EMPTY_WORKSPACE = { cases: [], incidents: [], timeline: [], evidence: [] };
@@ -89,21 +90,6 @@ function formatBytes(value) {
 
 function statusCopy(status) {
   return STORAGE_STATUS_COPY[status] || { label: "Storage status unavailable", tone: "pending" };
-}
-
-function storageObjectFor(evidence) {
-  const object = evidence?.evidence_storage_objects;
-  return Array.isArray(object) ? object[0] || null : object || null;
-}
-
-function destinationLabel(providerId) {
-  if (providerId === "supabase_storage") return "Private Zenom storage";
-  if (providerId === "google_drive_pro" || providerId === "google_drive_plus") return "Approved external Drive account";
-  return "Destination not confirmed";
-}
-
-function externalRoutingReady(storageStatus) {
-  return storageStatus?.externalRouting?.enabledByPolicy === true && storageStatus?.externalRouting?.status === "ready";
 }
 
 function activityItems(workspace) {
@@ -247,12 +233,87 @@ function CaseContextBar({ cases, selectedCaseId, onSelectCase, selectedCase, onN
   );
 }
 
+function IncidentEntryForm({ canOperate, caseId, onCreateIncident, busy, compact = false }) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!caseId) return;
+    const saved = await onCreateIncident({ caseId, title, description, occurredAt });
+    if (saved !== false) {
+      setTitle("");
+      setDescription("");
+      setOccurredAt("");
+    }
+  }
+
+  return (
+    <form className={compact ? "compact-entry-form" : ""} onSubmit={submit}>
+      <Field label="Incident title">
+        <input required disabled={!canOperate || busy} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What happened?" />
+      </Field>
+      <Field label="Event date (optional)">
+        <input disabled={!canOperate || busy} type="datetime-local" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} />
+      </Field>
+      <Field label="Description">
+        <textarea required disabled={!canOperate || busy} value={description} onChange={(event) => setDescription(event.target.value)} rows={compact ? 2 : 3} placeholder="Use the user's account." />
+      </Field>
+      <button className="button secondary" disabled={!canOperate || busy} type="submit">{busy ? "Saving…" : "Save incident"}</button>
+    </form>
+  );
+}
+
+function TimelineEntryForm({ canOperate, caseId, incidents, onCreateTimeline, busy, compact = false, showIncidentAssociation = true }) {
+  const [label, setLabel] = useState("");
+  const [happenedAt, setHappenedAt] = useState("");
+  const [certainty, setCertainty] = useState("user_reported");
+  const [incidentId, setIncidentId] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!caseId) return;
+    const saved = await onCreateTimeline({ caseId, incidentId: incidentId || null, label, happenedAt, certainty });
+    if (saved !== false) {
+      setLabel("");
+      setHappenedAt("");
+      setIncidentId("");
+    }
+  }
+
+  return (
+    <form className={compact ? "compact-entry-form" : ""} onSubmit={submit}>
+      <Field label="Event label">
+        <input required disabled={!canOperate || busy} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Message received" />
+      </Field>
+      <Field label="Date (optional)">
+        <input disabled={!canOperate || busy} type="datetime-local" value={happenedAt} onChange={(event) => setHappenedAt(event.target.value)} />
+      </Field>
+      <Field label="Certainty">
+        <select disabled={!canOperate || busy} value={certainty} onChange={(event) => setCertainty(event.target.value)}>
+          <option value="user_reported">User reported</option>
+          <option value="metadata">Source metadata</option>
+          <option value="uncertain">Uncertain</option>
+        </select>
+      </Field>
+      {showIncidentAssociation ? <Field label="Associated incident (optional)">
+        <select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}>
+          <option value="">Unassociated entry</option>
+          {incidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}
+        </select>
+      </Field> : null}
+      <button className="button secondary" disabled={!canOperate || busy} type="submit">{busy ? "Saving…" : "Save timeline event"}</button>
+    </form>
+  );
+}
+
 function Metric({ label, value, detail }) {
   const icon = label.includes("case") ? "file" : label.includes("Evidence") ? "folder" : "clock";
   return <div className="metric"><span className="metric-icon"><Icon name={icon} size={17} /></span><div><span>{label}</span><strong>{String(value).padStart(2, "0")}</strong>{detail ? <small>{detail}</small> : null}</div></div>;
 }
 
-function DashboardView({ session, canOperate, workspace, selectedCase, selectedCaseId, onSelectCase, onCreateCase, onNavigate, storageStatus, storageState }) {
+function DashboardView({ canOperate, workspace, selectedCase, selectedCaseId, onSelectCase, onCreateCase, onNavigate }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -286,45 +347,17 @@ function DashboardView({ session, canOperate, workspace, selectedCase, selectedC
       <div className="grid two"><section className="panel pad"><div className="panel-header"><div><h2>Recent cases</h2><div className="panel-subtitle">Neutral labels keep sensitive details out of view.</div></div><button className="text-link" type="button" onClick={() => setShowCreateCase(true)}>Create case <Icon name="arrow" size={12} /></button></div>{!recentCases.length ? <EmptyState>No cases yet. Create a private case when you are ready.</EmptyState> : <div className="case-list">{recentCases.map((item) => <div className="case-row" key={item.id}><div className="case-main"><div className="case-glyph"><Icon name="file" size={18} /></div><div><div className="case-name sensitive">{item.title}</div><div className="case-meta">{item.case_code || item.id.slice(0, 8)} · {workspace.incidents.filter((incident) => incident.case_id === item.id).length} incidents · {workspace.evidence.filter((evidence) => evidence.case_id === item.id && evidence.storage_status !== "deleted").length} items</div></div></div><div className="case-status"><span className="status green">{item.id === selectedCase?.id ? "In progress" : "Review"}</span><button className="icon-button" type="button" title="Open case" aria-label={`Open ${item.title}`} onClick={() => onSelectCase(item.id)}><Icon name="arrow" size={14} /></button></div></div>)}</div>}</section>
         <section className="panel pad"><div className="panel-header"><div><h2>Recent activity</h2><div className="panel-subtitle">A simple history of recent changes.</div></div><button className="text-link" type="button" onClick={() => onNavigate("timeline")}>View timeline</button></div>{!recentActivity.length ? <EmptyState>Activity will appear here after you add an incident, event, or original.</EmptyState> : <div className="activity-list">{recentActivity.slice(0, 3).map((item) => <div className="activity-item" key={item.id}><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">{item.label}</div><div className="activity-meta">{formatDate(item.at, "Recently")} · {item.detail}</div></div></div>)}</div>}</section></div>
       <div className="content-section"><div className="section-head"><div><h2>What would help right now?</h2><p>Choose one small next step. You can return whenever you need.</p></div></div><div className="grid three"><button className="quick-action" type="button" onClick={() => onNavigate("evidence")}><span className="quick-icon"><Icon name="upload" size={17} /></span><span><strong>Add a record</strong><small>Keep an original file with your case</small></span><Icon name="arrow" size={15} /></button><button className="quick-action" type="button" onClick={() => onNavigate("timeline")}><span className="quick-icon"><Icon name="clock" size={17} /></span><span><strong>Review the timeline</strong><small>See events in chronological order</small></span><Icon name="arrow" size={15} /></button><button className="quick-action" type="button" onClick={() => onNavigate("safepath")}><span className="quick-icon"><Icon name="shield" size={17} /></span><span><strong>Explore SafePath</strong><small>Find general, source-led information</small></span><Icon name="arrow" size={15} /></button></div></div>
-      {pending ? <div className="notice warning" style={{ marginTop: 21 }}><Icon name="alert" size={15} /><span><strong>Review needed.</strong> {pending} evidence record{pending === 1 ? "" : "s"} still need{pending === 1 ? "s" : ""} storage verification before they can be described as stored and verified.</span></div> : null}
+      {pending ? <div className="notice warning" style={{ marginTop: 21 }}><Icon name="alert" size={15} /><span><strong>Review needed.</strong> {pending} evidence record{pending === 1 ? "" : "s"} still need{pending === 1 ? "s" : ""} review before they are available to rely on.</span></div> : null}
       {showCreateCase ? <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="create-case-title"><div className="modal-head"><div><h2 id="create-case-title">Create a case</h2><p>Use a neutral label if someone else might see your screen. You can add context later.</p></div><button className="icon-button" type="button" aria-label="Close" onClick={() => setShowCreateCase(false)}>×</button></div><form onSubmit={submitCase}><Field label="Case title" hint="Use a neutral title that helps you recognize the record later."><input required disabled={!canOperate || busy} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Repeated contact record" /></Field><Field label="Context (optional)"><textarea disabled={!canOperate || busy} value={description} onChange={(event) => setDescription(event.target.value)} rows="3" placeholder="Your words, not an automated conclusion." /></Field><div className="modal-actions"><button className="button secondary" type="button" onClick={() => setShowCreateCase(false)}>Cancel</button><button className="button" disabled={!canOperate || busy} type="submit">{busy ? "Saving…" : "Create case"} <Icon name="arrow" size={15} /></button></div></form></section></div> : null}
       {!canOperate ? <div className="notice info">Sign in to load or change your protected case records. The product boundaries remain visible while signed out.</div> : null}
     </>
   );
 }
 
-function EvidenceCard({ evidence, caseTitle, onDownload, onDelete, onReconcile, busy }) {
-  const copy = statusCopy(evidence.storage_status);
-  const object = storageObjectFor(evidence);
-  const canRetrieve = ["uploaded", "already_exists"].includes(evidence.storage_status);
-  const canReconcile = ["reconciliation_required", "upload_failed", "deletion_failed"].includes(evidence.storage_status);
-  return (
-    <article className="evidence-card">
-      <div className="evidence-card-heading">
-        <div><strong>{evidence.original_filename}</strong><small>{caseTitle || "Case unavailable"} · {formatBytes(evidence.size_bytes)}</small></div>
-        <span className={`status-pill ${copy.tone}`}>{copy.label}</span>
-      </div>
-      <div className="evidence-meta-grid">
-        <div><span>Imported</span><strong>{formatDate(evidence.imported_at || evidence.created_at)}</strong></div>
-        <div><span>Destination</span><strong>{object ? destinationLabel(object.storage_provider_id) : "Not confirmed"}</strong></div>
-        <div><span>Integrity</span><strong>{evidence.sha256 ? "SHA-256 recorded" : "Not recorded"}</strong></div>
-        <div><span>Review</span><strong>{evidence.review_status || "User review required"}</strong></div>
-      </div>
-      <p className="microcopy">Evidence ID: <code>{evidence.evidence_id}</code>{evidence.incident_id ? " · Associated with an incident" : " · Unassociated evidence"}</p>
-      <div className="action-row">
-        <button className="button quiet" disabled={!canRetrieve || busy} type="button" onClick={() => onDownload(evidence)}>Retrieve verified original</button>
-        {canReconcile ? <button className="button quiet" disabled={busy} type="button" onClick={() => onReconcile(evidence)}>Reconcile status</button> : null}
-        {evidence.storage_status !== "deleted" ? <button className="button danger" disabled={busy} type="button" onClick={() => onDelete(evidence)}>Delete original</button> : null}
-      </div>
-    </article>
-  );
-}
-
-function EvidenceVaultView({ canOperate, workspace, selectedCaseId, selectedCase, onSelectCase, onNavigate, storageStatus, onUpload, onDownload, onDelete, onReconcile, busy }) {
+function EvidenceVaultView({ canOperate, workspace, selectedCaseId, selectedCase, onSelectCase, onNavigate, onCreateIncident, onCreateTimeline, onUpload, onDownload, onDelete, onReconcile, busy }) {
   const [vaultCaseId, setVaultCaseId] = useState(selectedCaseId || "all");
   const [incidentId, setIncidentId] = useState("");
   const [file, setFile] = useState(null);
-  const [externalConsent, setExternalConsent] = useState(false);
 
   useEffect(() => {
     if (selectedCaseId && vaultCaseId !== "all") setVaultCaseId(selectedCaseId);
@@ -334,36 +367,67 @@ function EvidenceVaultView({ canOperate, workspace, selectedCaseId, selectedCase
   const caseIdForUpload = selectedCaseId;
   const visibleEvidence = workspace.evidence.filter((item) => vaultCaseId === "all" || item.case_id === vaultCaseId);
   const caseIncidents = workspace.incidents.filter((item) => item.case_id === caseIdForUpload);
-  const externalReady = externalRoutingReady(storageStatus);
 
   async function submit(event) {
     event.preventDefault();
     if (!file || !caseIdForUpload) return;
-    await onUpload({ caseId: caseIdForUpload, incidentId, file, externalProcessingConsent: externalConsent });
+    const form = event.currentTarget;
+    const uploaded = await onUpload({ caseId: caseIdForUpload, incidentId, file });
+    if (!uploaded) return;
     setFile(null);
     setIncidentId("");
-    setExternalConsent(false);
-    event.target.reset();
+    form.reset();
   }
 
   return (
     <>
       <section className="page-heading"><div><p className="eyebrow">02 / EVIDENCE</p><h1>Evidence Vault</h1><p className="lede">A private, structured place for original records. Keep the source file, then connect it to the event it may help document.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={() => onNavigate("dashboard")}><Icon name="plus" size={16} />New case</button><button className="button" type="button" onClick={() => document.getElementById("evidence-upload")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Icon name="upload" size={16} />Add evidence</button></div></section>
       <div className="toolbar"><span className="eyebrow toolbar-label">CURRENT CASE</span><select className="control" value={vaultCaseId} onChange={(event) => setVaultCaseId(event.target.value)} aria-label="Select case"><option value="all">All cases</option>{workspace.cases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select><span className="panel-subtitle toolbar-summary">{visibleEvidence.length} records shown</span></div>
-      <section className="panel pad"><div className="panel-header"><div><h2>Case evidence</h2><div className="panel-subtitle">{selectedCase ? <span className="sensitive">{selectedCase.title}</span> : "No case selected"} · {visibleEvidence.length} records shown</div></div><span className="status neutral">Authenticated records</span></div><div className="table-wrap"><table><thead><tr><th>FILE</th><th>ASSOCIATED CASE</th><th>IMPORTED</th><th>STATE</th><th aria-label="Actions" /></tr></thead><tbody>{!visibleEvidence.length ? <tr><td colSpan="5"><EmptyState><div className="empty-icon"><Icon name="folder" size={20} /></div><h3>No evidence in this view</h3><p>Add an original file to begin building your record.</p></EmptyState></td></tr> : visibleEvidence.map((item) => { const copy = statusCopy(item.storage_status); const canRetrieve = ["uploaded", "already_exists"].includes(item.storage_status); const canReconcile = ["reconciliation_required", "upload_failed", "deletion_failed"].includes(item.storage_status); return <tr key={item.evidence_id}><td><div className="file-cell"><span className="file-type">{(item.original_filename.split(".").pop() || "FILE").slice(0, 4).toUpperCase()}</span><span><span className="file-name sensitive">{item.original_filename}</span><span className="file-sub">{formatBytes(item.size_bytes)} · {item.sha256 ? "SHA-256 recorded" : "Integrity pending"}</span></span></div></td><td><span className="sensitive">{workspace.cases.find((caseItem) => caseItem.id === item.case_id)?.title || "Unassigned case"}</span></td><td>{formatDate(item.imported_at || item.created_at)}</td><td><span className={`status ${copy.tone === "ready" ? "green" : copy.tone === "error" ? "red" : copy.tone === "muted" ? "neutral" : "amber"}`}>{copy.label}</span></td><td><div className="table-actions">{canRetrieve ? <button className="text-link" disabled={busy} type="button" onClick={() => onDownload(item)}>Retrieve</button> : null}{canReconcile ? <button className="text-link" disabled={busy} type="button" onClick={() => onReconcile(item)}>Reconcile</button> : null}{item.storage_status !== "deleted" ? <button className="text-link danger-link" disabled={busy} type="button" onClick={() => onDelete(item)}>Delete</button> : null}</div></td></tr>; })}</tbody></table></div><form id="evidence-upload" className="dropzone" onSubmit={submit}><div className="drop-icon"><Icon name="upload" size={18} /></div><strong>Keep the original. Add context when you’re ready.</strong><p>Choose an original from this device. Zenom sends it through the authenticated storage operation and reports the verification state returned by the backend.</p>{!caseIdForUpload ? <p className="microcopy">Create or select a case before uploading an original.</p> : <><Field label="Original file" hint="Original bytes are hashed before the provider operation. Derived artifacts never overwrite the source."><input required disabled={!canOperate || busy} type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} /></Field><div className="grid two upload-fields"><Field label="Incident association (optional)"><select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}><option value="">Keep unassociated for now</option>{caseIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}</select></Field><div className="upload-storage-note"><span className="eyebrow">DEFAULT DESTINATION</span><strong>Private Zenom storage</strong><small>{externalReady ? "External routing is available only through explicit consent." : "No approved external route is currently available."}</small></div></div>{externalReady ? <label className="consent-check"><input type="checkbox" disabled={!canOperate || busy} checked={externalConsent} onChange={(event) => setExternalConsent(event.target.checked)} /><span>I explicitly consent to sending this original to the approved external Drive account configured by Zenom’s server policy for this upload.</span></label> : null}<button className="button" disabled={!canOperate || busy || !file} type="submit">{busy ? "Verifying storage…" : "Preserve original"} <Icon name="arrow" size={15} /></button></>}</form></section>
-      <div className="grid two vault-support-grid"><section className="panel pad"><div className="panel-header"><div><h2>Evidence checklist</h2><div className="panel-subtitle">A helpful review—not a measure of credibility.</div></div></div><div className="activity-list"><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Original filename retained</div><div className="activity-meta">Displayed for imported records.</div></div></div><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Incident link can be added</div><div className="activity-meta">Associations need your review.</div></div></div><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Integrity verification</div><div className="activity-meta">Storage status is reported by the authenticated backend.</div></div></div></div></section><section className="panel pad"><div className="panel-header"><div><h2>Storage status</h2><div className="panel-subtitle">Provider verification is separate from the evidence index.</div></div></div><div className="notice warning"><Icon name="alert" size={15} /><span>Do not treat a selected file or filename as proof of secure storage. Zenom only shows a verified state after the backend confirms the provider object and canonical metadata.</span></div><button className="button secondary" style={{ marginTop: 13 }} type="button" onClick={() => onNavigate("storage-admin")}><Icon name="shield" size={15} />View storage administration <Icon name="arrow" size={14} /></button></section></div>
+       <form id="evidence-upload" className="dropzone" onSubmit={submit}>
+         <div className="drop-icon"><Icon name="upload" size={18} /></div>
+         <strong>Keep the original. Add context when you’re ready.</strong>
+         <p>Choose an original from this device. Zenom preserves the source record and shows whether it is ready to review.</p>
+         {!caseIdForUpload ? <p className="microcopy">Create or select a case before uploading an original.</p> : <>
+           <Field label="Original file" hint="Original bytes are checked before the protected upload operation. Derived artifacts never overwrite the source.">
+             <input required disabled={!canOperate || busy} type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} />
+           </Field>
+            <Field label="Incident association (optional)">
+              <select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}>
+                <option value="">Keep unassociated for now</option>
+                {caseIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}
+              </select>
+            </Field>
+           <button className="button" disabled={!canOperate || busy || !file} type="submit">{busy ? "Verifying storage…" : "Preserve original"} <Icon name="arrow" size={15} /></button>
+         </>}
+       </form>
+       <section className="panel pad evidence-entry-panel" id="evidence-record-entry">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">ADD INFORMATION</p>
+            <h2>Keep the record clear</h2>
+            <div className="panel-subtitle">Add a reviewed record or a source-labelled timeline entry without leaving the Evidence Vault.</div>
+          </div>
+        </div>
+        {!caseIdForUpload ? <p className="panel-subtitle">Create or select a case before adding a record.</p> : <div className="grid two evidence-entry-grid">
+          <section className="entry-panel">
+            <h3>Add a reviewed record</h3>
+            <p>Record an incident in the user's own words.</p>
+            <IncidentEntryForm canOperate={canOperate} caseId={caseIdForUpload} onCreateIncident={onCreateIncident} busy={busy} compact />
+          </section>
+          <section className="entry-panel">
+            <h3>OR TIMELINE ENTRY</h3>
+            <p>Keep the date, certainty, and source label explicit.</p>
+            <TimelineEntryForm canOperate={canOperate} caseId={caseIdForUpload} incidents={caseIncidents} onCreateTimeline={onCreateTimeline} busy={busy} compact />
+          </section>
+        </div>}
+      </section>
+      <section className="panel pad"><div className="panel-header"><div><h2>Case evidence</h2><div className="panel-subtitle">{selectedCase ? <span className="sensitive">{selectedCase.title}</span> : "No case selected"} · {visibleEvidence.length} records shown</div></div><span className="status neutral">Authenticated records</span></div><div className="table-wrap"><table><thead><tr><th>FILE</th><th>ASSOCIATED CASE</th><th>IMPORTED</th><th>STATE</th><th aria-label="Actions" /></tr></thead><tbody>{!visibleEvidence.length ? <tr><td colSpan="5"><EmptyState><div className="empty-icon"><Icon name="folder" size={20} /></div><h3>No evidence in this view</h3><p>Add an original file to begin building your record.</p></EmptyState></td></tr> : visibleEvidence.map((item) => { const copy = statusCopy(item.storage_status); const canRetrieve = ["uploaded", "already_exists"].includes(item.storage_status); const canReconcile = ["reconciliation_required", "upload_failed", "deletion_failed"].includes(item.storage_status); return <tr key={item.evidence_id}><td><div className="file-cell"><span className="file-type">{(item.original_filename.split(".").pop() || "FILE").slice(0, 4).toUpperCase()}</span><span><span className="file-name sensitive">{item.original_filename}</span><span className="file-sub">{formatBytes(item.size_bytes)} · {item.sha256 ? "SHA-256 recorded" : "Integrity pending"}</span></span></div></td><td><span className="sensitive">{workspace.cases.find((caseItem) => caseItem.id === item.case_id)?.title || "Unassigned case"}</span></td><td>{formatDate(item.imported_at || item.created_at)}</td><td><span className={`status ${copy.tone === "ready" ? "green" : copy.tone === "error" ? "red" : copy.tone === "muted" ? "neutral" : "amber"}`}>{copy.label}</span></td><td><div className="table-actions">{canRetrieve ? <button className="text-link" disabled={busy} type="button" onClick={() => onDownload(item)}>Retrieve</button> : null}{canReconcile ? <button className="text-link" disabled={busy} type="button" onClick={() => onReconcile(item)}>Reconcile</button> : null}{item.storage_status !== "deleted" ? <button className="text-link danger-link" disabled={busy} type="button" onClick={() => onDelete(item)}>Delete</button> : null}</div></td></tr>; })}</tbody></table></div><form id="evidence-upload" className="dropzone" onSubmit={submit}><div className="drop-icon"><Icon name="upload" size={18} /></div><strong>Keep the original. Add context when you’re ready.</strong><p>Choose an original from this device. Zenom sends it through the authenticated storage operation and reports the verification state returned by the backend.</p>{!caseIdForUpload ? <p className="microcopy">Create or select a case before uploading an original.</p> : <><Field label="Original file" hint="Original bytes are hashed before the provider operation. Derived artifacts never overwrite the source."><input required disabled={!canOperate || busy} type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} /></Field><Field label="Incident association (optional)"><select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}><option value="">Keep unassociated for now</option>{caseIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}</select></Field><button className="button" disabled={!canOperate || busy || !file} type="submit">{busy ? "Verifying storage…" : "Preserve original"} <Icon name="arrow" size={15} /></button></>}</form></section>
+      <div className="grid two vault-support-grid"><section className="panel pad"><div className="panel-header"><div><h2>Evidence checklist</h2><div className="panel-subtitle">A helpful review—not a measure of credibility.</div></div></div><div className="activity-list"><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Original filename retained</div><div className="activity-meta">Displayed for imported records.</div></div></div><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Incident link can be added</div><div className="activity-meta">Associations need your review.</div></div></div><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Integrity verification</div><div className="activity-meta">A confirmed record can be reviewed before it is relied on.</div></div></div></div></section></div>
     </>
   );
 }
 
 function TimelineView({ canOperate, workspace, selectedCaseId, selectedCase, onSelectCase, onNavigate, onCreateIncident, onCreateTimeline, busy }) {
-  const [incidentTitle, setIncidentTitle] = useState("");
-  const [incidentDescription, setIncidentDescription] = useState("");
-  const [incidentDate, setIncidentDate] = useState("");
-  const [eventLabel, setEventLabel] = useState("");
-  const [eventDate, setEventDate] = useState("");
-  const [eventCertainty, setEventCertainty] = useState("user_reported");
-  const [eventIncidentId, setEventIncidentId] = useState("");
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -384,20 +448,6 @@ function TimelineView({ canOperate, workspace, selectedCaseId, selectedCase, onS
   ].sort((left, right) => new Date(left.at || 0).getTime() - new Date(right.at || 0).getTime());
   const matchingTimeline = timelineItems.filter((item) => `${item.label} ${item.detail} ${item.certainty}`.toLowerCase().includes(normalizedSearch) && inDateRange(item.at));
 
-  async function submitIncident(event) {
-    event.preventDefault();
-    if (!selectedCaseId) return;
-    await onCreateIncident({ caseId: selectedCaseId, title: incidentTitle, description: incidentDescription, occurredAt: incidentDate });
-    setIncidentTitle(""); setIncidentDescription(""); setIncidentDate("");
-  }
-
-  async function submitEvent(event) {
-    event.preventDefault();
-    if (!selectedCaseId) return;
-    await onCreateTimeline({ caseId: selectedCaseId, incidentId: eventIncidentId || null, label: eventLabel, happenedAt: eventDate, certainty: eventCertainty });
-    setEventLabel(""); setEventDate("");
-  }
-
   return (
     <>
       <section className="page-heading"><div><p className="eyebrow">03 / CHRONOLOGY</p><h1>02 — Incident Timeline</h1><p className="lede">A chronology of what has been recorded—not a conclusion about who is responsible. Source times and user recollections are kept distinct.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={() => document.getElementById("timeline-entry-form")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Icon name="plus" size={16} />Add note</button></div></section>
@@ -405,7 +455,33 @@ function TimelineView({ canOperate, workspace, selectedCaseId, selectedCase, onS
       {!selectedCaseId ? <Panel eyebrow="NO CASE" title="Create or select a case"><EmptyState>Timeline entries need an authenticated case record.</EmptyState></Panel> : null}
       {selectedCaseId ? <>
          <div className="toolbar"><div className="search-control"><Icon name="search" size={16} /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search events or evidence…" aria-label="Search events or evidence" /></div><select className="control" value={selectedCaseId || ""} onChange={(event) => onSelectCase(event.target.value)} aria-label="Filter by case">{workspace.cases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select><input className="control" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} aria-label="From date" /><input className="control" type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} aria-label="To date" /><button className="button secondary" type="button" onClick={() => { setSearch(""); setFromDate(""); setToDate(""); }}>Clear filters</button></div>
-         <div className="timeline-layout"><section className="panel timeline-panel"><div className="panel-header"><div><h2>Recorded events</h2><div className="panel-subtitle">{matchingTimeline.length} entries · source-labelled</div></div><span className="status neutral">Source-labelled</span></div>{!matchingTimeline.length ? <EmptyState><div className="empty-icon"><Icon name="search" size={20} /></div><h3>No matching entries</h3><p>Try a different search term or clear the current filters.</p><button className="button secondary" type="button" onClick={() => { setSearch(""); setFromDate(""); setToDate(""); }}>Clear filters</button></EmptyState> : <div className="timeline-records">{matchingTimeline.map((item) => <article className="timeline-event" key={`${item.kind}-${item.id}`}><div className="timeline-mark"><span /></div><div className="timeline-card"><div className="timeline-date">{formatDate(item.at, "Date uncertain")}</div><div className="timeline-title-row"><div className="timeline-title">{item.label}</div><time className="timeline-time">{item.kind} · {item.certainty}</time></div><p className="timeline-desc">{item.detail}</p><div className="chip-row"><span className="mini-chip"><Icon name="file" size={12} />{item.kind}</span><span className="status neutral">{item.associated ? "Associated record" : "Unconfirmed association"}</span></div></div></article>)}</div>}</section><aside className="timeline-sidebar"><section className="panel side-panel"><h2>Reading the record</h2><p className="panel-subtitle">Keep these distinctions in mind.</p><div className="filter-block"><div className="filter-label">Record status</div><div className="filter-option"><span className="status green">User reported</span><span>Added from a person's account of events.</span></div><div className="filter-option"><span className="status neutral">Imported</span><span>A file was added; its claims may not be validated.</span></div><div className="filter-option"><span className="status amber">Unconfirmed</span><span>More review is needed before drawing conclusions.</span></div></div><div className="filter-block"><div className="filter-label">Helpful reminder</div><p className="panel-subtitle">Keep the reported event time separate from the date you imported a record. Use “unknown” rather than guessing.</p></div></section><section className="panel side-panel"><h2>Unlinked evidence</h2><p className="panel-subtitle">Records not yet tied to a timeline event.</p>{caseEvidence.filter((item) => !item.incident_id).slice(0, 2).map((item) => <div className="unlinked-card" key={item.evidence_id}><strong className="sensitive">{item.original_filename}</strong><p>Imported {formatDate(item.imported_at || item.created_at)}. No incident connection has been confirmed.</p><button className="text-link" type="button" onClick={() => onNavigate("evidence")}>Review in vault <Icon name="arrow" size={12} /></button></div>)}{!caseEvidence.filter((item) => !item.incident_id).length ? <p className="panel-subtitle">No unlinked evidence in this case.</p> : null}</section><section id="timeline-entry-form" className="panel side-panel timeline-entry-panel"><h2>Add a reviewed record</h2><p className="panel-subtitle">Keep your wording and certainty explicit.</p><form onSubmit={submitIncident}><Field label="Incident title"><input required disabled={!canOperate || busy} value={incidentTitle} onChange={(event) => setIncidentTitle(event.target.value)} placeholder="What happened?" /></Field><Field label="Event date (optional)"><input disabled={!canOperate || busy} type="datetime-local" value={incidentDate} onChange={(event) => setIncidentDate(event.target.value)} /></Field><Field label="Description"><textarea required disabled={!canOperate || busy} value={incidentDescription} onChange={(event) => setIncidentDescription(event.target.value)} rows="3" placeholder="Use the user's account." /></Field><button className="button secondary" disabled={!canOperate || busy} type="submit">Save incident</button></form><div className="form-divider"><span>OR TIMELINE ENTRY</span></div><form onSubmit={submitEvent}><Field label="Event label"><input required disabled={!canOperate || busy} value={eventLabel} onChange={(event) => setEventLabel(event.target.value)} placeholder="Message received" /></Field><Field label="Date (optional)"><input disabled={!canOperate || busy} type="datetime-local" value={eventDate} onChange={(event) => setEventDate(event.target.value)} /></Field><Field label="Certainty"><select disabled={!canOperate || busy} value={eventCertainty} onChange={(event) => setEventCertainty(event.target.value)}><option value="user_reported">User reported</option><option value="metadata">Source metadata</option><option value="uncertain">Uncertain</option></select></Field><button className="button secondary" disabled={!canOperate || busy} type="submit">Save timeline event</button></form></section></aside></div>
+         <div className="timeline-layout">
+           <section className="panel timeline-panel">
+             <div className="panel-header"><div><h2>Recorded events</h2><div className="panel-subtitle">{matchingTimeline.length} entries · source-labelled</div></div><span className="status neutral">Source-labelled</span></div>
+             {!matchingTimeline.length ? <EmptyState><div className="empty-icon"><Icon name="search" size={20} /></div><h3>No matching entries</h3><p>Try a different search term or clear the current filters.</p><button className="button secondary" type="button" onClick={() => { setSearch(""); setFromDate(""); setToDate(""); }}>Clear filters</button></EmptyState> : <div className="timeline-records">{matchingTimeline.map((item) => <article className="timeline-event" key={`${item.kind}-${item.id}`}><div className="timeline-mark"><span /></div><div className="timeline-card"><div className="timeline-date">{formatDate(item.at, "Date uncertain")}</div><div className="timeline-title-row"><div className="timeline-title">{item.label}</div><time className="timeline-time">{item.kind} · {item.certainty}</time></div><p className="timeline-desc">{item.detail}</p><div className="chip-row"><span className="mini-chip"><Icon name="file" size={12} />{item.kind}</span><span className="status neutral">{item.associated ? "Associated record" : "Unconfirmed association"}</span></div></div></article>)}</div>}
+           </section>
+           <aside className="timeline-sidebar">
+             <section className="panel side-panel">
+               <h2>Reading the record</h2>
+               <p className="panel-subtitle">Keep these distinctions in mind.</p>
+               <div className="filter-block"><div className="filter-label">Record status</div><div className="filter-option"><span className="status green">User reported</span><span>Added from a person's account of events.</span></div><div className="filter-option"><span className="status neutral">Imported</span><span>A file was added; its claims may not be validated.</span></div><div className="filter-option"><span className="status amber">Unconfirmed</span><span>More review is needed before drawing conclusions.</span></div></div>
+               <div className="filter-block"><div className="filter-label">Helpful reminder</div><p className="panel-subtitle">Keep the reported event time separate from the date you imported a record. Use “unknown” rather than guessing.</p></div>
+             </section>
+             <section className="panel side-panel">
+               <h2>Unlinked evidence</h2>
+               <p className="panel-subtitle">Records not yet tied to a timeline event.</p>
+               {caseEvidence.filter((item) => !item.incident_id).slice(0, 2).map((item) => <div className="unlinked-card" key={item.evidence_id}><strong className="sensitive">{item.original_filename}</strong><p>Imported {formatDate(item.imported_at || item.created_at)}. No incident connection has been confirmed.</p><button className="text-link" type="button" onClick={() => onNavigate("evidence")}>Review in vault <Icon name="arrow" size={12} /></button></div>)}
+               {!caseEvidence.filter((item) => !item.incident_id).length ? <p className="panel-subtitle">No unlinked evidence in this case.</p> : null}
+             </section>
+             <section id="timeline-entry-form" className="panel side-panel timeline-entry-panel">
+               <h2>Add a reviewed record</h2>
+               <p className="panel-subtitle">Keep your wording and certainty explicit.</p>
+               <IncidentEntryForm canOperate={canOperate} caseId={selectedCaseId} onCreateIncident={onCreateIncident} busy={busy} />
+               <div className="form-divider"><span>OR TIMELINE ENTRY</span></div>
+                <TimelineEntryForm canOperate={canOperate} caseId={selectedCaseId} incidents={incidents} onCreateTimeline={onCreateTimeline} busy={busy} showIncidentAssociation={false} />
+             </section>
+           </aside>
+         </div>
        </> : null}
     </>
   );
@@ -513,14 +589,14 @@ function ComplaintBuilderView({ workspace, selectedCaseId, selectedCase, onSelec
   );
 }
 
-function PrivacyView({ session, storageStatus, onNavigate }) {
+function PrivacyView({ session }) {
   const [privacyPreview, setPrivacyPreview] = useState(true);
   const [discreetNotifications, setDiscreetNotifications] = useState(true);
   const [securityNote, setSecurityNote] = useState(false);
   return (
     <>
       <section className="page-heading"><div><p className="eyebrow">WORKSPACE</p><h1>Settings &amp; privacy</h1><p className="lede">Choose how much appears on screen, understand what Zenom can and cannot protect, and keep administrative controls separate.</p></div></section>
-      <div className="settings-layout"><section className="panel pad"><div className="panel-header"><div><h2>Discreet use</h2><div className="panel-subtitle">Adjust what is visible while you are in the workspace.</div></div><div className="stat-icon"><Icon name="eye" size={18} /></div></div><div className="settings-row"><div><strong>Privacy-conscious previews</strong><p>Prefer neutral case labels and avoid showing case detail in crowded views.</p></div><button className="switch" role="switch" aria-checked={privacyPreview} onClick={() => setPrivacyPreview((value) => !value)} aria-label="Toggle privacy-conscious previews"><span /></button></div><div className="settings-row"><div><strong>Discreet notifications</strong><p>Prefer generic notification text over incident descriptions. Notification delivery is not connected here.</p></div><button className="switch" role="switch" aria-checked={discreetNotifications} onClick={() => setDiscreetNotifications((value) => !value)} aria-label="Toggle discreet notifications"><span /></button></div></section><section className="panel pad"><div className="panel-header"><div><h2>Session and security</h2><div className="panel-subtitle">Security controls need real backend enforcement.</div></div><div className="stat-icon"><Icon name="lock" size={18} /></div></div><div className="settings-row"><div><strong>Authenticated session</strong><p>{session?.user?.email || "No authenticated session. Sign in from the top bar to use protected case operations."}</p></div><span className={`status ${session ? "green" : "amber"}`}>{session ? "Connected" : "Not connected"}</span></div><div className="settings-row"><div><strong>Workspace pause</strong><p>Quick exit changes the visible screen only. It does not clear browser history, downloads, cached files, or protect content at the operating-system level.</p></div><button className="button secondary" type="button" onClick={() => setSecurityNote((value) => !value)}>{securityNote ? "Hide boundary" : "Review boundary"}</button></div>{securityNote ? <div className="notice warning"><Icon name="alert" size={15} /><span>Visual concealment is not encryption or a secure lock. Use your device and account security controls for those protections.</span></div> : null}</section><section className="panel pad"><div className="panel-header"><div><h2>Data and storage</h2><div className="panel-subtitle">Transparent boundaries for the current build.</div></div></div><div className="notice warning"><Icon name="alert" size={15} /><span>Original evidence is handled only through authenticated protected operations. A browser view does not claim public URLs, encryption, or provider verification by itself.</span></div><div className="settings-row" style={{ marginTop: 12 }}><div><strong>Storage administration</strong><p>Provider connections, authorization state, and backend diagnostics belong in a separately protected administrator area.</p></div><button className="button secondary" type="button" onClick={() => onNavigate("storage-admin")}>Open admin area <Icon name="arrow" size={14} /></button></div></section><section className="panel pad"><div className="panel-header"><div><h2>Account and capability status</h2><div className="panel-subtitle">Current environment state from the application boundary.</div></div></div><div className="settings-list"><div><span>Supabase project</span><strong>{supabaseConfigured ? "Configured" : "Not configured"}</strong></div><div><span>Private Zenom storage</span><strong>{storageStatus?.defaultStorage?.status || "Not checked"}</strong></div><div><span>Legal corpus and provider</span><strong>Unavailable</strong></div></div></section></div>
+      <div className="settings-layout"><section className="panel pad"><div className="panel-header"><div><h2>Discreet use</h2><div className="panel-subtitle">Adjust what is visible while you are in the workspace.</div></div><div className="stat-icon"><Icon name="eye" size={18} /></div></div><div className="settings-row"><div><strong>Privacy-conscious previews</strong><p>Prefer neutral case labels and avoid showing case detail in crowded views.</p></div><button className="switch" role="switch" aria-checked={privacyPreview} onClick={() => setPrivacyPreview((value) => !value)} aria-label="Toggle privacy-conscious previews"><span /></button></div><div className="settings-row"><div><strong>Discreet notifications</strong><p>Prefer generic notification text over incident descriptions. Notification delivery is not connected here.</p></div><button className="switch" role="switch" aria-checked={discreetNotifications} onClick={() => setDiscreetNotifications((value) => !value)} aria-label="Toggle discreet notifications"><span /></button></div></section><section className="panel pad"><div className="panel-header"><div><h2>Session and security</h2><div className="panel-subtitle">Security controls need real backend enforcement.</div></div><div className="stat-icon"><Icon name="lock" size={18} /></div></div><div className="settings-row"><div><strong>Authenticated session</strong><p>{session?.user?.email || "No authenticated session. Sign in from the top bar to use protected case operations."}</p></div><span className={`status ${session ? "green" : "amber"}`}>{session ? "Connected" : "Not connected"}</span></div><div className="settings-row"><div><strong>Workspace pause</strong><p>Quick exit changes the visible screen only. It does not clear browser history, downloads, cached files, or protect content at the operating-system level.</p></div><button className="button secondary" type="button" onClick={() => setSecurityNote((value) => !value)}>{securityNote ? "Hide boundary" : "Review boundary"}</button></div>{securityNote ? <div className="notice warning"><Icon name="alert" size={15} /><span>Visual concealment is not encryption or a secure lock. Use your device and account security controls for those protections.</span></div> : null}</section></div>
     </>
   );
 }
@@ -538,11 +614,43 @@ function capabilityTone(status) {
   return status === "ready" ? "ready" : status === "error" ? "error" : "pending";
 }
 
+function PrivacyCommitments({ session, onDeleteAccount, busy }) {
+  return (
+    <section className="settings-layout privacy-commitments">
+      <section className="panel pad">
+        <div className="panel-header">
+          <div>
+            <h2>Privacy commitments</h2>
+            <div className="panel-subtitle">How Zenom handles information in this application.</div>
+          </div>
+          <div className="stat-icon"><Icon name="lock" size={18} /></div>
+        </div>
+        <div className="privacy-policy-list">
+          <div><strong>No sale of personal data</strong><p>Zenom does not sell users' personal data.</p></div>
+          <div><strong>No training use of case records</strong><p>Zenom's application flow does not use your case records or uploaded evidence to train AI models. SafePath questions are sent to the configured inference provider to answer the request and remain subject to that provider's current policies.</p></div>
+          <div><strong>Purpose-limited processing</strong><p>Information is used only for the disclosed purposes needed to provide, secure, and operate the service, not for unrelated purposes.</p></div>
+        </div>
+      </section>
+      <section className="panel pad account-delete-panel">
+        <div className="panel-header">
+          <div>
+            <h2>Delete your account</h2>
+            <div className="panel-subtitle">Remove your authenticated account and associated Zenom records.</div>
+          </div>
+          <div className="stat-icon"><Icon name="alert" size={18} /></div>
+        </div>
+        <p className="panel-subtitle">Deletion removes your cases, incidents, timeline entries, evidence metadata, derived artifacts, and provider objects that Zenom can verify. Shared administrator storage authorization is not revoked automatically and may be retained for other users.</p>
+        <button className="button danger" type="button" disabled={!session || busy} onClick={onDeleteAccount}>{busy ? "Deleting…" : "Delete account"}</button>
+      </section>
+    </section>
+  );
+}
+
 function StorageAdminView({ storageStatus, storageState, onRefresh, onConnect, onDisconnect, busy }) {
   const allowed = storageStatus?.adminCapability?.allowed === true;
   if (storageState.status === "loading" || storageState.status === "idle") return <><section className="view-heading"><span className="kicker">SETTINGS / STORAGE</span><h1>Storage Administration</h1><p>Central account controls are never inferred in the browser.</p></section><Panel eyebrow="ACCESS CHECK" title="Waiting for backend status"><LoadingState message="Checking authenticated storage capability…" /></Panel></>;
   if (storageState.status === "error") return <><section className="view-heading"><span className="kicker">SETTINGS / STORAGE</span><h1>Storage Administration</h1><p>Administration status could not be checked.</p></section><Panel eyebrow="ACCESS CHECK" title="Status unavailable"><div className="error-state" role="alert"><p>{storageState.error}</p><button className="button quiet" type="button" onClick={onRefresh}>Try again</button></div></Panel></>;
-  if (!allowed) return <><section className="view-heading"><span className="kicker">SETTINGS / STORAGE</span><h1>Storage Administration</h1><p>This separate surface is limited to accounts granted the backend storage administration capability.</p></section><Panel eyebrow="FORBIDDEN / UNAVAILABLE" title="No administration capability"><div className="forbidden-state" role="status"><strong>Not granted by backend</strong><span>No privileged provider controls are rendered for this account.</span></div></Panel></>;
+   if (!allowed) return <><section className="view-heading"><span className="kicker">SETTINGS / STORAGE</span><h1>Storage Administration</h1><p>This separate surface is limited to accounts granted the backend storage administration capability.</p></section><Panel eyebrow="FORBIDDEN / UNAVAILABLE" title="No administration capability"><div className="forbidden-state" role="status"><strong>Not granted by backend</strong><span>No privileged storage controls are rendered for this account.</span></div></Panel></>;
   const providers = storageStatus.providers || [];
   return <><section className="page-heading"><div><p className="eyebrow">ADMINISTRATOR AREA</p><h1>Storage administration</h1><p className="lede">A separate administrative view for connection health and authorization state. Controls are guarded by the backend capability check.</p></div></section><div className="notice warning"><Icon name="shield" size={15} /><span><strong>Admin-only surface.</strong> Provider authorization and role checks are enforced by the server; hiding this view in navigation is not access control.</span></div><div className="admin-header"><div className="stat-icon"><Icon name="shield" size={18} /></div><div><h2>Storage control plane</h2><p>Secrets and credentials are never displayed in the browser.</p></div><span className="status green" style={{ marginLeft: "auto" }}>Backend authorized</span></div><section className="panel pad"><div className="panel-header"><div><h2>Storage connections</h2><div className="panel-subtitle">Connection state shown here is returned by the authenticated backend.</div></div><button className="button secondary" type="button" onClick={onRefresh}>Refresh status</button></div>{providers.filter((provider) => provider.id !== "supabase_storage").map((provider) => <div className="admin-row" key={provider.id}><div className="admin-provider"><div className="provider-mark">G+</div><div><strong>{provider.id === "google_drive_pro" ? "Zenom Pro · Google Drive" : "Zenom Plus · Google Drive"}</strong><small>{provider.reason || "Optional connected storage for policy-approved uploads."}</small><small>Account: {provider.accountId || "not available"}</small></div></div><div className="admin-row-actions"><span className={`status ${capabilityTone(provider.status) === "ready" ? "green" : capabilityTone(provider.status) === "error" ? "red" : "amber"}`}>{capabilityStatusCopy(provider.status)}</span><button className="button secondary small" disabled={busy} type="button" onClick={() => onConnect(provider.id)}>{provider.status === "ready" ? "Reconnect" : "Connect"}</button><button className="button danger small" disabled={busy || provider.status !== "ready"} type="button" onClick={() => onDisconnect(provider.id)}>Disconnect</button></div></div>)}<div className="admin-help"><strong>Production requirements</strong><br />Verify provider connection state on the server, protect administrative routes with role-based access control, store OAuth credentials in a secrets manager, and audit connect/disconnect actions.</div></section></>;
 }
@@ -645,7 +753,7 @@ export default function App() {
     } catch (error) {
       setStorageStatus(null);
       setStorageState({ status: "error", error: error.message });
-      setNotice({ type: "warning", message: error.message });
+      if (activeView === "storage-admin") setNotice({ type: "warning", message: error.message });
     }
   }
 
@@ -673,34 +781,39 @@ export default function App() {
       await action();
       await refreshWorkspace();
       if (successMessage) setNotice({ type: "success", message: successMessage });
+      return true;
     } catch (error) {
       setNotice({ type: "error", message: error.message });
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
   async function handleCreateCase(input) {
-    await runMutation(async () => {
+    return runMutation(async () => {
       const created = await createCaseRecord(input);
       if (created?.case?.id) selectCase(created.case.id);
     }, "Case created. Add incident information or preserve an original when you are ready.");
   }
 
   async function handleCreateIncident(input) {
-    await runMutation(() => addIncident(input), "Incident saved as a user-created record.");
+    return runMutation(() => addIncident(input), "Incident saved as a user-created record.");
   }
 
   async function handleCreateTimeline(input) {
-    await runMutation(() => addTimelineEvent(input), "Timeline event saved with its certainty state.");
+    return runMutation(() => addTimelineEvent(input), "Timeline event saved with its certainty state.");
   }
 
   async function handleUpload(input) {
-    await runMutation(async () => {
-      const uploaded = await uploadEvidence(input);
-      if (uploaded?.status === "reconciliation_required") setNotice({ type: "warning", message: uploaded.message || "Evidence needs reconciliation before it can be called stored and verified." });
-      else setNotice({ type: "success", message: uploaded?.message || "Evidence was uploaded and verified." });
+    let result = null;
+    const completed = await runMutation(async () => {
+      result = await uploadEvidence(input);
+      if (result?.status === "reconciliation_required") setNotice({ type: "warning", message: result.message || "Evidence needs reconciliation before it can be called stored and verified." });
+      else if (["uploaded", "already_exists"].includes(result?.status)) setNotice({ type: "success", message: result.message || "Evidence was uploaded and verified." });
+      else setNotice({ type: "warning", message: "Evidence returned an unrecognized storage state and remains selected for review." });
     });
+    return completed && ["uploaded", "already_exists"].includes(result?.status);
   }
 
   async function handleDownload(evidence) {
@@ -714,14 +827,14 @@ export default function App() {
   }
 
   async function handleDelete(evidence) {
-    if (!window.confirm(`Delete the original “${evidence.original_filename}” from its verified provider?`)) return;
-    await runMutation(() => deleteEvidence(evidence.evidence_id), "Provider absence and canonical deletion state were verified.");
+    if (!window.confirm(`Delete the original “${evidence.original_filename}”?`)) return;
+    await runMutation(() => deleteEvidence(evidence.evidence_id), "The original was deleted and its record was updated.");
   }
 
   async function handleReconcile(evidence) {
     await runMutation(async () => {
       const result = await reconcileEvidence(evidence.evidence_id);
-      const message = result.status === "consistent" ? "Provider bytes and canonical metadata are consistent." : result.status === "repaired" ? "The provider object was verified and the canonical record was repaired." : result.status === "missing" ? "The provider object is missing; the record remains flagged for review." : result.status === "mismatch" ? "The provider object bytes do not match the canonical hash or size." : "The provider could not be verified; the record remains flagged.";
+      const message = result.status === "consistent" ? "The evidence record is consistent and available." : result.status === "repaired" ? "The evidence record was repaired and is available." : result.status === "missing" ? "The original could not be found; the record remains flagged for review." : result.status === "mismatch" ? "The original did not match its recorded integrity details; the record remains flagged." : "The original could not be verified; the record remains flagged.";
       setNotice({ type: result.status === "consistent" || result.status === "repaired" ? "success" : "warning", message });
     });
   }
@@ -739,6 +852,23 @@ export default function App() {
     if (!window.confirm("Disconnect this central Google Drive authorization? Future policy-approved external uploads will stop until it is reconnected.")) return;
     setBusy(true); setNotice(null);
     try { await disconnectDrive(provider); await refreshStorageStatus(); setNotice({ type: "success", message: "Central Google Drive authorization was disconnected." }); } catch (error) { setNotice({ type: "error", message: error.message }); } finally { setBusy(false); }
+  }
+
+  async function handleDeleteAccount() {
+    if (!session || !window.confirm("Delete your Zenom account and its associated case records? This cannot be undone.")) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await deleteAccount();
+      await supabase?.auth.signOut();
+      handleSession(null);
+      navigate("dashboard");
+      setNotice({ type: "success", message: "Your account and associated case records were deleted. Shared storage authorization, if any, was not revoked." });
+    } catch (error) {
+      setNotice({ type: "error", message: error.message });
+    } finally {
+      setBusy(false);
+    }
   }
 
   const activeViewLabel = [...PRIMARY_VIEWS, ...SECONDARY_VIEWS].find((view) => view.id === activeView)?.label || "Dashboard";
@@ -759,12 +889,12 @@ export default function App() {
         <StatusNotice notice={notice} />
         {setupHint ? <div className="notice info">{setupHint}</div> : null}
         {workspaceState.status === "error" ? <div className="notice warning">Workspace data could not be loaded: {workspaceState.error}. <button className="button quiet" type="button" onClick={refreshWorkspace}>Try again</button></div> : null}
-        {activeView === "dashboard" ? <DashboardView session={session} canOperate={canOperate} workspace={workspace} selectedCase={selectedCase} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} onCreateCase={handleCreateCase} onNavigate={navigate} storageStatus={storageStatus} storageState={storageState} /> : null}
-        {activeView === "evidence" ? <EvidenceVaultView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} storageStatus={storageStatus} onUpload={handleUpload} onDownload={handleDownload} onDelete={handleDelete} onReconcile={handleReconcile} busy={busy} /> : null}
+        {activeView === "dashboard" ? <DashboardView canOperate={canOperate} workspace={workspace} selectedCase={selectedCase} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} onCreateCase={handleCreateCase} onNavigate={navigate} /> : null}
+         {activeView === "evidence" ? <EvidenceVaultView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} onUpload={handleUpload} onDownload={handleDownload} onDelete={handleDelete} onReconcile={handleReconcile} busy={busy} /> : null}
         {activeView === "timeline" ? <TimelineView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} busy={busy} /> : null}
         {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
         {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
-        {activeView === "privacy" ? <PrivacyView session={session} storageStatus={storageStatus} onNavigate={navigate} /> : null}
+         {activeView === "privacy" ? <><PrivacyView session={session} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
         {activeView === "storage-admin" ? <StorageAdminView storageStatus={storageStatus} storageState={storageState} onRefresh={refreshStorageStatus} onConnect={handleConnect} onDisconnect={handleDisconnect} busy={busy} /> : null}
         </main>
         <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>

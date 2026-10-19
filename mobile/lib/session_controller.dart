@@ -27,7 +27,7 @@ class ZenomController extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSubscription;
   WorkspaceData workspace = const WorkspaceData.empty();
   StorageStatus? storageStatus;
-  bool sessionLoading;
+  bool sessionLoading = false;
   bool workspaceLoading = false;
   bool storageLoading = false;
   bool busy = false;
@@ -53,7 +53,8 @@ class ZenomController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _authSubscription = repository.client.auth.onAuthStateChange.listen((state) {
+    _authSubscription =
+        repository.client.auth.onAuthStateChange.listen((state) {
       _setSession(state.session);
     });
     // Supabase Flutter restores a persisted session during client initialization;
@@ -62,7 +63,8 @@ class ZenomController extends ChangeNotifier {
   }
 
   void _setSession(Session? next, {bool load = true}) {
-    final changed = _session?.accessToken != next?.accessToken || _session?.user.id != next?.user.id;
+    final changed = _session?.accessToken != next?.accessToken ||
+        _session?.user.id != next?.user.id;
     _session = next;
     sessionLoading = false;
     if (!changed && !(next != null && workspace.cases.isEmpty)) {
@@ -92,7 +94,9 @@ class ZenomController extends ChangeNotifier {
 
   Future<void> signInWithMagicLink(String email) async {
     if (!configured) {
-      setNotice('Supabase is not configured. Add the public runtime values documented in mobile/README.md.', NoticeType.warning);
+      setNotice(
+          'Supabase is not configured. Add the public runtime values documented in mobile/README.md.',
+          NoticeType.warning);
       return;
     }
     try {
@@ -100,9 +104,12 @@ class ZenomController extends ChangeNotifier {
         email: email.trim(),
         emailRedirectTo: 'zenom://auth/callback',
       );
-      setNotice('Check your email for the sign-in link. No password is collected here.', NoticeType.success);
+      setNotice(
+          'Check your email for the sign-in link. No password is collected here.',
+          NoticeType.success);
     } catch (error) {
-      setNotice(_message(error, 'Magic-link sign in failed.'), NoticeType.error);
+      setNotice(
+          _message(error, 'Magic-link sign in failed.'), NoticeType.error);
     }
   }
 
@@ -117,7 +124,8 @@ class ZenomController extends ChangeNotifier {
 
   Future<void> refreshAll() async {
     if (!canOperate) return;
-    await Future.wait<void>(<Future<void>>[refreshWorkspace(), refreshStorageStatus()]);
+    await Future.wait<void>(
+        <Future<void>>[refreshWorkspace(), refreshStorageStatus()]);
   }
 
   Future<void> refreshWorkspace() async {
@@ -164,9 +172,11 @@ class ZenomController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> createCase({required String title, String description = ''}) async {
+  Future<bool> createCase(
+      {required String title, String description = ''}) async {
     return _runMutation(() async {
-      final created = await repository.createCase(title: title.trim(), description: description.trim());
+      final created = await repository.createCase(
+          title: title.trim(), description: description.trim());
       selectedCaseId = created.id;
     }, 'Case created. Add incident information or preserve an original when you are ready.');
   }
@@ -198,7 +208,8 @@ class ZenomController extends ChangeNotifier {
     required String certainty,
   }) async {
     if (effectiveCaseId.isEmpty) {
-      setNotice('Select a case before adding a timeline event.', NoticeType.warning);
+      setNotice(
+          'Select a case before adding a timeline event.', NoticeType.warning);
       return false;
     }
     return _runMutation(
@@ -220,7 +231,8 @@ class ZenomController extends ChangeNotifier {
     required bool externalProcessingConsent,
   }) async {
     if (effectiveCaseId.isEmpty) {
-      setNotice('Create or select a case before adding evidence.', NoticeType.warning);
+      setNotice('Create or select a case before adding evidence.',
+          NoticeType.warning);
       return false;
     }
     busy = true;
@@ -237,9 +249,13 @@ class ZenomController extends ChangeNotifier {
       await refreshWorkspace();
       final status = result.status;
       if (status == 'reconciliation_required') {
-        setNotice(result.message ?? 'Evidence needs reconciliation before it can be called stored and verified.', NoticeType.warning);
+        setNotice(
+            result.message ??
+                'Evidence needs reconciliation before it can be called stored and verified.',
+            NoticeType.warning);
       } else {
-        setNotice(result.message ?? 'Evidence was uploaded and verified.', NoticeType.success);
+        setNotice(result.message ?? 'Evidence was uploaded and verified.',
+            NoticeType.success);
       }
       return true;
     } catch (error) {
@@ -257,10 +273,12 @@ class ZenomController extends ChangeNotifier {
     notifyListeners();
     try {
       final result = await repository.downloadEvidence(evidence.evidenceId);
-      setNotice('The original was retrieved after byte-level verification.', NoticeType.success);
+      setNotice('The original was retrieved after byte-level verification.',
+          NoticeType.success);
       return result;
     } catch (error) {
-      setNotice(_message(error, 'Evidence retrieval failed.'), NoticeType.error);
+      setNotice(
+          _message(error, 'Evidence retrieval failed.'), NoticeType.error);
       return null;
     } finally {
       busy = false;
@@ -285,14 +303,22 @@ class ZenomController extends ChangeNotifier {
       final status = result.status;
       final message = switch (status) {
         'consistent' => 'Provider bytes and canonical metadata are consistent.',
-        'repaired' => 'The provider object was verified and the canonical record was repaired.',
-        'missing' => 'The provider object is missing; the record remains flagged for review.',
-        'mismatch' => 'The provider object bytes do not match the canonical hash or size.',
+        'repaired' =>
+          'The provider object was verified and the canonical record was repaired.',
+        'missing' =>
+          'The provider object is missing; the record remains flagged for review.',
+        'mismatch' =>
+          'The provider object bytes do not match the canonical hash or size.',
         _ => 'The provider could not be verified; the record remains flagged.',
       };
-      setNotice(message, status == 'consistent' || status == 'repaired' ? NoticeType.success : NoticeType.warning);
+      setNotice(
+          message,
+          status == 'consistent' || status == 'repaired'
+              ? NoticeType.success
+              : NoticeType.warning);
     } catch (error) {
-      setNotice(_message(error, 'Evidence reconciliation failed.'), NoticeType.error);
+      setNotice(
+          _message(error, 'Evidence reconciliation failed.'), NoticeType.error);
     } finally {
       busy = false;
       notifyListeners();
@@ -305,10 +331,14 @@ class ZenomController extends ChangeNotifier {
     notifyListeners();
     try {
       final authorization = await repository.startDriveAuthorization(provider);
-      setNotice('Authorization opened in the external browser. Refresh status after the callback completes.', NoticeType.success);
+      setNotice(
+          'Authorization opened in the external browser. Refresh status after the callback completes.',
+          NoticeType.success);
       return authorization;
     } catch (error) {
-      setNotice(_message(error, 'Google Drive authorization could not be started.'), NoticeType.error);
+      setNotice(
+          _message(error, 'Google Drive authorization could not be started.'),
+          NoticeType.error);
       return null;
     } finally {
       busy = false;
@@ -323,9 +353,13 @@ class ZenomController extends ChangeNotifier {
     try {
       await repository.disconnectDrive(provider);
       await refreshStorageStatus();
-      setNotice('Central Google Drive authorization was disconnected.', NoticeType.success);
+      setNotice('Central Google Drive authorization was disconnected.',
+          NoticeType.success);
     } catch (error) {
-      setNotice(_message(error, 'Google Drive authorization could not be disconnected.'), NoticeType.error);
+      setNotice(
+          _message(
+              error, 'Google Drive authorization could not be disconnected.'),
+          NoticeType.error);
     } finally {
       busy = false;
       notifyListeners();
@@ -337,9 +371,11 @@ class ZenomController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> _runMutation(Future<Object?> Function() operation, String successMessage) async {
+  Future<bool> _runMutation<T>(
+      Future<T> Function() operation, String successMessage) async {
     if (!canOperate) {
-      setNotice('Sign in to load or change your protected case records.', NoticeType.warning);
+      setNotice('Sign in to load or change your protected case records.',
+          NoticeType.warning);
       return false;
     }
     busy = true;
@@ -351,7 +387,8 @@ class ZenomController extends ChangeNotifier {
       setNotice(successMessage, NoticeType.success);
       return true;
     } catch (error) {
-      setNotice(_message(error, 'The protected operation failed.'), NoticeType.error);
+      setNotice(
+          _message(error, 'The protected operation failed.'), NoticeType.error);
       return false;
     } finally {
       busy = false;
@@ -361,7 +398,8 @@ class ZenomController extends ChangeNotifier {
 
   String _message(Object error, String fallback) {
     if (error is ZenomRepositoryException) return error.message;
-    final text = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+    final text =
+        error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
     return text.isEmpty ? fallback : text;
   }
 

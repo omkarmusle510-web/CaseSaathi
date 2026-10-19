@@ -154,9 +154,17 @@ function safeProviderError(provider: string, status: number, payload: unknown): 
 async function providerJson(url: string, key: string, provider: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const maxAttempts = 2;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
+    // NVIDIA and Groq use OpenAI-compatible bearer auth. Gemini's REST
+    // endpoint is already authenticated by its `?key=` query parameter; a
+    // Gemini API key is not an OAuth bearer token and must not be sent as one.
+    if (provider !== "gemini") headers.Authorization = `Bearer ${key}`;
     const response = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${key}` },
+      headers,
       body: JSON.stringify(body),
     });
     let payload: unknown = null;

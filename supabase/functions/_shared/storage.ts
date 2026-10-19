@@ -49,6 +49,8 @@ export type ProviderObject = {
   providerId: StorageProviderId;
   accountId: string;
   objectRef: string;
+  /** Provider-side marker used to prove that a remote object is this evidence record. */
+  evidenceId?: string;
   sizeBytes: number;
   mimeType: string;
   sha256: string;
@@ -574,7 +576,16 @@ export class SupabaseStorageAdapter implements StorageProvider {
     const item = data?.find((candidate) => candidate.name === name);
     if (!item) return null;
     const metadata = item.metadata || {};
-    return { providerId: this.id, accountId: this.accountId, objectRef, sizeBytes: Number(metadata.size ?? metadata.sizeBytes ?? 0), mimeType: String(metadata.mimetype ?? metadata.mimeType ?? "application/octet-stream"), sha256: String(metadata.zenomSha256 ?? ""), version: String(metadata.etag ?? "") };
+    return {
+      providerId: this.id,
+      accountId: this.accountId,
+      objectRef,
+      evidenceId: typeof metadata.zenomEvidenceId === "string" ? metadata.zenomEvidenceId : undefined,
+      sizeBytes: Number(metadata.size ?? metadata.sizeBytes ?? 0),
+      mimeType: String(metadata.mimetype ?? metadata.mimeType ?? "application/octet-stream"),
+      sha256: String(metadata.zenomSha256 ?? ""),
+      version: String(metadata.etag ?? ""),
+    };
   }
 
   async download(objectRef: string): Promise<ProviderDownload> {
@@ -674,7 +685,16 @@ export class GoogleDriveAdapter implements StorageProvider {
 
   private toObject(file: DriveFile, sha256: string): ProviderObject {
     if (!file.id) throw new StorageError("Google Drive returned no object ID.", "DRIVE_RESPONSE_INVALID", true);
-    return { providerId: this.id, accountId: this.accountId, objectRef: `drive:${this.id}:${file.id}`, sizeBytes: Number(file.size || file.appProperties?.zenomSizeBytes || 0), mimeType: file.mimeType || "application/octet-stream", sha256: file.appProperties?.zenomSha256 || sha256, version: file.version || null };
+    return {
+      providerId: this.id,
+      accountId: this.accountId,
+      objectRef: `drive:${this.id}:${file.id}`,
+      evidenceId: file.appProperties?.zenomEvidenceId,
+      sizeBytes: Number(file.size || file.appProperties?.zenomSizeBytes || 0),
+      mimeType: file.mimeType || "application/octet-stream",
+      sha256: file.appProperties?.zenomSha256 || sha256,
+      version: file.version || null,
+    };
   }
 
   async stat(objectRef: string): Promise<ProviderObject | null> {
