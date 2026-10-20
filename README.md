@@ -48,10 +48,12 @@ start the legacy Python server as the product backend.
   upload, retry states, deletion verification, and reconciliation states.
 - Visible case-wide storage status, retrieval/delete/reconciliation actions, and
   administrator-only central provider controls.
-- Bounded Legal Navigator path with official-source retrieval, reproducible
-  extraction/chunking, source verification, citation metadata, and a protected
-  Supabase Edge Function. Its active embedding contract is NVIDIA NIM
-  `nvidia/nemotron-3-embed-1b` with `vector(2048)`; it does not ingest user
+- Bounded Legal Navigator path with approved-corpus retrieval plus optional
+  question-specific Tavily web research. Search queries are identifier-redacted,
+  candidate pages are fetched and inspected server-side, question-specific
+  sources remain separate from the trusted corpus, and generated claims must
+  pass an exact-source citation audit. Its active embedding contract is NVIDIA
+  NIM `nvidia/nemotron-3-embed-1b` with `vector(2048)`; it does not ingest user
   evidence.
 - Deterministic mock tests for routing, authorization, upload verification,
   duplicate handling, metadata failures, deletion, and private object paths.
@@ -113,6 +115,16 @@ The forward workflow hardening migration is `202610130004_case_workflow_hardenin
 It strengthens case/incident/evidence ownership checks, preserves evidence IDs
 across matching retries, and adds administrator-only Drive disconnect handling.
 
+The Legal Navigator research migration is
+`202610190009_legal_research_runs.sql`. It stores redacted, question-specific
+research provenance separately from the approved `knowledge_documents` corpus;
+Tavily results begin as pending and cannot be approved by a browser client.
+
+Apply `202610190010_legal_knowledge_jurisdiction.sql` with it to enable strict
+jurisdiction-scoped approved-corpus retrieval. The Edge Function retains a
+temporary compatibility fallback with an explicit warning while that migration
+is being rolled out.
+
 The migration creates the canonical case, incident, timeline, storage-account,
 evidence, storage-object, upload-attempt, and private-bucket policy records.
 It also creates transactional RPCs for upload, failure, reconciliation, and
@@ -151,7 +163,7 @@ GOOGLE_DRIVE_PLUS_CLIENT_ID=server-side-google-oauth-client-id
 GOOGLE_DRIVE_PLUS_CLIENT_SECRET=server-side-google-oauth-client-secret
 GOOGLE_DRIVE_PLUS_FOLDER_ID=authorized-folder-id
 
-# Legal Navigator: independent embedding and answer-generation services.
+# Legal Navigator: independent embedding, research, and answer-generation services.
 ZENOM_EMBEDDING_PROVIDER=nvidia
 ZENOM_EMBEDDING_MODEL=nvidia/nemotron-3-embed-1b
 ZENOM_EMBEDDING_DIMENSIONS=2048
@@ -163,6 +175,12 @@ ZENOM_GROQ_CHAT_MODEL=openai/gpt-oss-120b
 GROQ_API_KEY=server-side-groq-api-key
 # GEMINI_API_KEY is used only when Gemini is explicitly selected for embeddings.
 GEMINI_API_KEY=server-side-gemini-api-key
+
+# Optional Tavily question-specific web research. This is server-side only;
+# results stay pending/unapproved and never enter knowledge_documents automatically.
+TAVILY_API_KEY=server-side-tavily-api-key
+ZENOM_ENABLE_WEB_RESEARCH=true
+ZENOM_RESEARCH_SEARCH_URL=https://api.tavily.com/search
 ```
 
 The embedding provider is never inferred from whichever key happens to exist.
@@ -288,6 +306,9 @@ python -m unittest discover -s tests -v
   canonical SHA-256 and size before returning them.
 - User evidence is not inserted into a legal corpus or used for model training
   by this implementation.
+- Legal Navigator sends only an identifier-redacted research query to Tavily and
+  uses a separate server-side source-inspection boundary; question-specific
+  sources are never silently promoted into the approved corpus.
 - Filename, MIME, and size validation occurs server-side; path traversal is
   reduced to a safe basename.
 - Raw evidence is not written to routine operational logs.

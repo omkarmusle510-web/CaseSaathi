@@ -358,6 +358,7 @@ function EvidenceVaultView({ canOperate, workspace, selectedCaseId, selectedCase
   const [vaultCaseId, setVaultCaseId] = useState(selectedCaseId || "all");
   const [incidentId, setIncidentId] = useState("");
   const [file, setFile] = useState(null);
+  const [uploadFeedback, setUploadFeedback] = useState(null);
 
   useEffect(() => {
     if (selectedCaseId && vaultCaseId !== "all") setVaultCaseId(selectedCaseId);
@@ -370,10 +371,18 @@ function EvidenceVaultView({ canOperate, workspace, selectedCaseId, selectedCase
 
   async function submit(event) {
     event.preventDefault();
-    if (!file || !caseIdForUpload) return;
+    if (!file || !caseIdForUpload) {
+      setUploadFeedback({ type: "error", message: "Choose an original file and a case before preserving it." });
+      return;
+    }
     const form = event.currentTarget;
+    setUploadFeedback({ type: "info", message: "Checking the original before the protected upload operation…" });
     const uploaded = await onUpload({ caseId: caseIdForUpload, incidentId, file });
-    if (!uploaded) return;
+    if (!uploaded) {
+      setUploadFeedback({ type: "error", message: "The original could not be preserved. Review the storage status and try again." });
+      return;
+    }
+    setUploadFeedback({ type: "success", message: "Original preserved and verified." });
     setFile(null);
     setIncidentId("");
     form.reset();
@@ -383,51 +392,72 @@ function EvidenceVaultView({ canOperate, workspace, selectedCaseId, selectedCase
     <>
       <section className="page-heading"><div><p className="eyebrow">02 / EVIDENCE</p><h1>Evidence Vault</h1><p className="lede">A private, structured place for original records. Keep the source file, then connect it to the event it may help document.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={() => onNavigate("dashboard")}><Icon name="plus" size={16} />New case</button><button className="button" type="button" onClick={() => document.getElementById("evidence-upload")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Icon name="upload" size={16} />Add evidence</button></div></section>
       <div className="toolbar"><span className="eyebrow toolbar-label">CURRENT CASE</span><select className="control" value={vaultCaseId} onChange={(event) => setVaultCaseId(event.target.value)} aria-label="Select case"><option value="all">All cases</option>{workspace.cases.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select><span className="panel-subtitle toolbar-summary">{visibleEvidence.length} records shown</span></div>
-       <form id="evidence-upload" className="dropzone" onSubmit={submit}>
-         <div className="drop-icon"><Icon name="upload" size={18} /></div>
-         <strong>Keep the original. Add context when you’re ready.</strong>
-         <p>Choose an original from this device. Zenom preserves the source record and shows whether it is ready to review.</p>
-         {!caseIdForUpload ? <p className="microcopy">Create or select a case before uploading an original.</p> : <>
-           <Field label="Original file" hint="Original bytes are checked before the protected upload operation. Derived artifacts never overwrite the source.">
-             <input required disabled={!canOperate || busy} type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} />
-           </Field>
-            <Field label="Incident association (optional)">
-              <select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}>
-                <option value="">Keep unassociated for now</option>
-                {caseIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}
-              </select>
-            </Field>
-           <button className="button" disabled={!canOperate || busy || !file} type="submit">{busy ? "Verifying storage…" : "Preserve original"} <Icon name="arrow" size={15} /></button>
-         </>}
-       </form>
-       <section className="panel pad evidence-entry-panel" id="evidence-record-entry">
+        <section className="panel pad evidence-entry-panel" id="evidence-record-entry">
+         <div className="panel-header">
+           <div>
+            <p className="eyebrow">ADD INFORMATION</p>
+             <h2>Keep the record clear</h2>
+             <div className="panel-subtitle">Add a reviewed record or a source-labelled timeline entry without leaving the Evidence Vault.</div>
+           </div>
+         </div>
+         <div className="evidence-entry-grid">
+           <form id="evidence-upload" className="entry-panel preserve-entry-panel" onSubmit={submit}>
+             <h3>Preserve original evidence</h3>
+             <p>Keep the source file intact and connect it to an incident when you are ready.</p>
+             {!caseIdForUpload ? <p className="microcopy">Create or select a case before preserving an original.</p> : <>
+               <Field label="Original file" hint="Original bytes are checked before the protected upload operation. Derived artifacts never overwrite the source.">
+                 <input required disabled={!canOperate || busy} type="file" onChange={(event) => { setFile(event.target.files?.[0] || null); setUploadFeedback(null); }} />
+               </Field>
+               <Field label="Incident association (optional)">
+                 <select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}>
+                   <option value="">Keep unassociated for now</option>
+                   {caseIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}
+                 </select>
+               </Field>
+               <button className="button" disabled={!canOperate || busy || !file} type="submit">{busy ? "Verifying storage…" : "Preserve original"} <Icon name="arrow" size={15} /></button>
+               {uploadFeedback ? <div className={`notice ${uploadFeedback.type} entry-feedback`} role={uploadFeedback.type === "error" ? "alert" : "status"}>{uploadFeedback.message}</div> : <p className="entry-feedback neutral-feedback" role="status">Storage and integrity status will appear here after preservation.</p>}
+             </>}
+           </form>
+           <section className="entry-panel">
+             <h3>Add a reviewed record</h3>
+             <p>Record an incident in the user's own words.</p>
+             {caseIdForUpload ? <IncidentEntryForm canOperate={canOperate} caseId={caseIdForUpload} onCreateIncident={onCreateIncident} busy={busy} compact /> : <p className="microcopy">Create or select a case before adding a record.</p>}
+           </section>
+           <section className="entry-panel">
+             <h3>OR TIMELINE ENTRY</h3>
+             <p>Keep the date, certainty, and source label explicit.</p>
+             {caseIdForUpload ? <TimelineEntryForm canOperate={canOperate} caseId={caseIdForUpload} incidents={caseIncidents} onCreateTimeline={onCreateTimeline} busy={busy} compact showIncidentAssociation={false} /> : <p className="microcopy">Create or select a case before adding a timeline entry.</p>}
+           </section>
+         </div>
+       </section>
+      <section className="panel pad">
         <div className="panel-header">
           <div>
-            <p className="eyebrow">ADD INFORMATION</p>
-            <h2>Keep the record clear</h2>
-            <div className="panel-subtitle">Add a reviewed record or a source-labelled timeline entry without leaving the Evidence Vault.</div>
+            <h2>Case evidence</h2>
+            <div className="panel-subtitle">{selectedCase ? <span className="sensitive">{selectedCase.title}</span> : "No case selected"} · {visibleEvidence.length} records shown</div>
           </div>
+          <span className="status neutral">Authenticated records</span>
         </div>
-        {!caseIdForUpload ? <p className="panel-subtitle">Create or select a case before adding a record.</p> : <div className="grid two evidence-entry-grid">
-          <section className="entry-panel">
-            <h3>Add a reviewed record</h3>
-            <p>Record an incident in the user's own words.</p>
-            <IncidentEntryForm canOperate={canOperate} caseId={caseIdForUpload} onCreateIncident={onCreateIncident} busy={busy} compact />
-          </section>
-          <section className="entry-panel">
-            <h3>OR TIMELINE ENTRY</h3>
-            <p>Keep the date, certainty, and source label explicit.</p>
-            <TimelineEntryForm canOperate={canOperate} caseId={caseIdForUpload} incidents={caseIncidents} onCreateTimeline={onCreateTimeline} busy={busy} compact />
-          </section>
-        </div>}
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>FILE</th><th>ASSOCIATED CASE</th><th>IMPORTED</th><th>STATE</th><th aria-label="Actions" /></tr></thead>
+            <tbody>
+              {!visibleEvidence.length ? <tr><td colSpan="5"><EmptyState><div className="empty-icon"><Icon name="folder" size={20} /></div><h3>No evidence in this view</h3><p>Add an original file to begin building your record.</p></EmptyState></td></tr> : visibleEvidence.map((item) => {
+                const copy = statusCopy(item.storage_status);
+                const canRetrieve = ["uploaded", "already_exists"].includes(item.storage_status);
+                const canReconcile = ["reconciliation_required", "upload_failed", "deletion_failed"].includes(item.storage_status);
+                return <tr key={item.evidence_id}><td><div className="file-cell"><span className="file-type">{(item.original_filename.split(".").pop() || "FILE").slice(0, 4).toUpperCase()}</span><span><span className="file-name sensitive">{item.original_filename}</span><span className="file-sub">{formatBytes(item.size_bytes)} · {item.sha256 ? "SHA-256 recorded" : "Integrity pending"}</span></span></div></td><td><span className="sensitive">{workspace.cases.find((caseItem) => caseItem.id === item.case_id)?.title || "Unassigned case"}</span></td><td>{formatDate(item.imported_at || item.created_at)}</td><td><span className={`status ${copy.tone === "ready" ? "green" : copy.tone === "error" ? "red" : copy.tone === "muted" ? "neutral" : "amber"}`}>{copy.label}</span></td><td><div className="table-actions">{canRetrieve ? <button className="text-link" disabled={busy} type="button" onClick={() => onDownload(item)}>Retrieve</button> : null}{canReconcile ? <button className="text-link" disabled={busy} type="button" onClick={() => onReconcile(item)}>Reconcile</button> : null}{item.storage_status !== "deleted" ? <button className="text-link danger-link" disabled={busy} type="button" onClick={() => onDelete(item)}>Delete</button> : null}</div></td></tr>;
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
-      <section className="panel pad"><div className="panel-header"><div><h2>Case evidence</h2><div className="panel-subtitle">{selectedCase ? <span className="sensitive">{selectedCase.title}</span> : "No case selected"} · {visibleEvidence.length} records shown</div></div><span className="status neutral">Authenticated records</span></div><div className="table-wrap"><table><thead><tr><th>FILE</th><th>ASSOCIATED CASE</th><th>IMPORTED</th><th>STATE</th><th aria-label="Actions" /></tr></thead><tbody>{!visibleEvidence.length ? <tr><td colSpan="5"><EmptyState><div className="empty-icon"><Icon name="folder" size={20} /></div><h3>No evidence in this view</h3><p>Add an original file to begin building your record.</p></EmptyState></td></tr> : visibleEvidence.map((item) => { const copy = statusCopy(item.storage_status); const canRetrieve = ["uploaded", "already_exists"].includes(item.storage_status); const canReconcile = ["reconciliation_required", "upload_failed", "deletion_failed"].includes(item.storage_status); return <tr key={item.evidence_id}><td><div className="file-cell"><span className="file-type">{(item.original_filename.split(".").pop() || "FILE").slice(0, 4).toUpperCase()}</span><span><span className="file-name sensitive">{item.original_filename}</span><span className="file-sub">{formatBytes(item.size_bytes)} · {item.sha256 ? "SHA-256 recorded" : "Integrity pending"}</span></span></div></td><td><span className="sensitive">{workspace.cases.find((caseItem) => caseItem.id === item.case_id)?.title || "Unassigned case"}</span></td><td>{formatDate(item.imported_at || item.created_at)}</td><td><span className={`status ${copy.tone === "ready" ? "green" : copy.tone === "error" ? "red" : copy.tone === "muted" ? "neutral" : "amber"}`}>{copy.label}</span></td><td><div className="table-actions">{canRetrieve ? <button className="text-link" disabled={busy} type="button" onClick={() => onDownload(item)}>Retrieve</button> : null}{canReconcile ? <button className="text-link" disabled={busy} type="button" onClick={() => onReconcile(item)}>Reconcile</button> : null}{item.storage_status !== "deleted" ? <button className="text-link danger-link" disabled={busy} type="button" onClick={() => onDelete(item)}>Delete</button> : null}</div></td></tr>; })}</tbody></table></div><form id="evidence-upload" className="dropzone" onSubmit={submit}><div className="drop-icon"><Icon name="upload" size={18} /></div><strong>Keep the original. Add context when you’re ready.</strong><p>Choose an original from this device. Zenom sends it through the authenticated storage operation and reports the verification state returned by the backend.</p>{!caseIdForUpload ? <p className="microcopy">Create or select a case before uploading an original.</p> : <><Field label="Original file" hint="Original bytes are hashed before the provider operation. Derived artifacts never overwrite the source."><input required disabled={!canOperate || busy} type="file" onChange={(event) => setFile(event.target.files?.[0] || null)} /></Field><Field label="Incident association (optional)"><select disabled={!canOperate || busy} value={incidentId} onChange={(event) => setIncidentId(event.target.value)}><option value="">Keep unassociated for now</option>{caseIncidents.map((incident) => <option key={incident.id} value={incident.id}>{incident.title}</option>)}</select></Field><button className="button" disabled={!canOperate || busy || !file} type="submit">{busy ? "Verifying storage…" : "Preserve original"} <Icon name="arrow" size={15} /></button></>}</form></section>
       <div className="grid two vault-support-grid"><section className="panel pad"><div className="panel-header"><div><h2>Evidence checklist</h2><div className="panel-subtitle">A helpful review—not a measure of credibility.</div></div></div><div className="activity-list"><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Original filename retained</div><div className="activity-meta">Displayed for imported records.</div></div></div><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Incident link can be added</div><div className="activity-meta">Associations need your review.</div></div></div><div className="activity-item"><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">Integrity verification</div><div className="activity-meta">A confirmed record can be reviewed before it is relied on.</div></div></div></div></section></div>
     </>
   );
 }
 
-function TimelineView({ canOperate, workspace, selectedCaseId, selectedCase, onSelectCase, onNavigate, onCreateIncident, onCreateTimeline, busy }) {
+function TimelineView({ workspace, selectedCaseId, selectedCase, onSelectCase, onNavigate }) {
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -450,7 +480,7 @@ function TimelineView({ canOperate, workspace, selectedCaseId, selectedCase, onS
 
   return (
     <>
-      <section className="page-heading"><div><p className="eyebrow">03 / CHRONOLOGY</p><h1>02 — Incident Timeline</h1><p className="lede">A chronology of what has been recorded—not a conclusion about who is responsible. Source times and user recollections are kept distinct.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={() => document.getElementById("timeline-entry-form")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Icon name="plus" size={16} />Add note</button></div></section>
+      <section className="page-heading"><div><p className="eyebrow">03 / CHRONOLOGY</p><h1>02 — Incident Timeline</h1><p className="lede">A chronology of what has been recorded—not a conclusion about who is responsible. Source times and user recollections are kept distinct.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={() => onNavigate("evidence")}><Icon name="plus" size={16} />Add note in Evidence Vault</button></div></section>
       <CaseContextBar cases={workspace.cases} selectedCaseId={selectedCaseId} onSelectCase={onSelectCase} selectedCase={selectedCase} onNavigate={onNavigate} />
       {!selectedCaseId ? <Panel eyebrow="NO CASE" title="Create or select a case"><EmptyState>Timeline entries need an authenticated case record.</EmptyState></Panel> : null}
       {selectedCaseId ? <>
@@ -473,14 +503,7 @@ function TimelineView({ canOperate, workspace, selectedCaseId, selectedCase, onS
                {caseEvidence.filter((item) => !item.incident_id).slice(0, 2).map((item) => <div className="unlinked-card" key={item.evidence_id}><strong className="sensitive">{item.original_filename}</strong><p>Imported {formatDate(item.imported_at || item.created_at)}. No incident connection has been confirmed.</p><button className="text-link" type="button" onClick={() => onNavigate("evidence")}>Review in vault <Icon name="arrow" size={12} /></button></div>)}
                {!caseEvidence.filter((item) => !item.incident_id).length ? <p className="panel-subtitle">No unlinked evidence in this case.</p> : null}
              </section>
-             <section id="timeline-entry-form" className="panel side-panel timeline-entry-panel">
-               <h2>Add a reviewed record</h2>
-               <p className="panel-subtitle">Keep your wording and certainty explicit.</p>
-               <IncidentEntryForm canOperate={canOperate} caseId={selectedCaseId} onCreateIncident={onCreateIncident} busy={busy} />
-               <div className="form-divider"><span>OR TIMELINE ENTRY</span></div>
-                <TimelineEntryForm canOperate={canOperate} caseId={selectedCaseId} incidents={incidents} onCreateTimeline={onCreateTimeline} busy={busy} showIncidentAssociation={false} />
-             </section>
-           </aside>
+            </aside>
          </div>
        </> : null}
     </>
@@ -507,11 +530,19 @@ function SafePathView({ onNavigate, canOperate }) {
     }
   }
 
-  const citationMap = new Map((result?.citations || []).map((citation) => [citation.chunk_id, citation]));
+  const citationMap = new Map((result?.citations || []).map((citation) => {
+    const sourceMetadata = [citation.publisher, citation.document_type, citation.publication_date ? `published ${citation.publication_date}` : null]
+      .filter((value) => typeof value === "string" && value.trim())
+      .join(" · ");
+    return [citation.chunk_id, {
+      ...citation,
+      title: [citation.title, sourceMetadata].filter(Boolean).join(" · "),
+    }];
+  }));
   return (
     <>
       <section className="page-heading"><div><p className="eyebrow">04 / INFORMATION &amp; OPTIONS</p><h1>Zenom SafePath</h1><p className="lede">A focused place to explore general information and possible next steps, with uncertainty made visible and sources kept close to the answer.</p></div></section>
-      <div className="safepath-layout"><div><section className="panel question-panel"><div className="panel-header"><div><h2>What would you like to understand?</h2><div className="panel-subtitle">Ask about Indian cybercrime, harassment, stalking, reporting, privacy, or preserving digital evidence.</div></div><div className="stat-icon"><Icon name="shield" size={18} /></div></div><form onSubmit={submit}><div className="field"><label htmlFor="safeQuestion">Your question or situation</label><textarea id="safeQuestion" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!canOperate || busy} placeholder="For example: What details should I keep when documenting repeated unwanted messages?" /><span className="hint">Avoid entering passwords, account access codes, or unnecessary personal identifiers. Do not treat this as a legal determination.</span></div><div className="grid two safe-form-grid"><div className="field"><label htmlFor="jurisdiction">Jurisdiction (if relevant)</label><select id="jurisdiction" value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} disabled={!canOperate || busy}><option>India</option><option>Not sure yet</option><option>Other / outside India</option></select></div><div className="field"><label htmlFor="topic">Topic</label><select id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} disabled={!canOperate || busy}><option>Preserving records</option><option>Online harassment</option><option>Reporting options</option><option>Privacy and account security</option></select></div></div><button className="button" disabled={!canOperate || busy || !question.trim()} type="submit">{busy ? "Retrieving trusted sources…" : "Explore guidance"} <Icon name="arrow" size={15} /></button></form><div className="topic-links"><button type="button" className="topic-link" onClick={() => setQuestion("How can I preserve original messages and screenshots?")} disabled={!canOperate || busy}>Preserving messages</button><button type="button" className="topic-link" onClick={() => setQuestion("What should I write in an incident log when some dates are uncertain?")} disabled={!canOperate || busy}>Incident logs</button><button type="button" className="topic-link" onClick={() => setQuestion("What privacy checks should I review after unwanted online contact?")} disabled={!canOperate || busy}>Privacy checks</button></div>{!canOperate ? <div className="notice info" style={{ marginTop: 15 }}><Icon name="info" size={15} /><span>Sign in to use the protected Legal Navigator. The shared knowledge base never receives private case evidence through this question form.</span></div> : null}</section>{result ? <section className="panel answer-panel"><div className="answer-eyebrow">{result.answer?.status === "grounded" ? "Grounded general information" : result.answer?.status === "blocked" ? "Urgent safety handoff" : "Unable to verify"}</div><h2>{result.answer?.status === "grounded" ? "Answer from the indexed sources" : result.answer?.status === "blocked" ? "Use an emergency route now" : "No reliable answer was generated"}</h2>{result.answer?.text ? <div className="answer-copy"><p>{result.answer.text}</p></div> : <div className="answer-copy"><p>{result.warnings?.join(" ") || "The available sources do not support a grounded answer."}</p></div>}{result.answer?.claims?.length ? <div className="navigator-claims">{result.answer.claims.map((claim, index) => <div className="navigator-claim" key={`${claim.text}-${index}`}><p>{claim.text}</p><div className="claim-citations">{(claim.citation_chunk_ids || []).map((chunkId) => { const citation = citationMap.get(chunkId); return citation ? <a href={citation.source_url} target="_blank" rel="noreferrer" key={chunkId}>[{citation.citation_id}] {citation.title}{citation.section ? ` · ${citation.section}` : ""}{citation.page ? ` · p. ${citation.page}` : ""}</a> : null; })}</div></div>)}</div> : null}<div className="notice warning"><Icon name="alert" size={15} /><span>SafePath provides general information, not legal advice or a conclusion about an individual case. Retrieved passages and citations are shown so you can verify the source.</span></div></section> : <section className="panel answer-panel"><div className="answer-eyebrow">Sources first</div><h2>Ask a question when you are ready.</h2><div className="answer-copy"><p>Zenom retrieves from verified official documents and clearly labelled Zenom guidance. If the indexed passages do not support an answer, SafePath says so instead of guessing.</p></div></section>}</div><aside className="safepath-aside"><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="shield" size={18} /></div><h3>You stay in control</h3><p>SafePath should offer options, not push you into a report, confrontation, or a decision you are not ready to make.</p></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="file" size={18} /></div><h3>Sources first</h3><p>Legal information needs current, official references. Each answer keeps the source title, section, page where available, and link close to the claim.</p><button className="safety-link" type="button" onClick={() => onNavigate("evidence")}>Keep organizing records <Icon name="arrow" size={14} /></button></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="alert" size={18} /></div><h3>Need urgent help?</h3><p>If you are in immediate danger, use local emergency services. In India, the official emergency response number is 112.</p><a className="safety-link" href="https://112.gov.in/" target="_blank" rel="noreferrer">Open 112.gov.in <Icon name="external" size={14} /></a></section></aside></div><p className="panel-subtitle safepath-disclaimer">SafePath provides general information, not legal advice. Availability of support channels may vary by location and circumstances.</p>
+       <div className="safepath-layout"><div><section className="panel question-panel"><div className="panel-header"><div><h2>What would you like to understand?</h2><div className="panel-subtitle">Ask about Indian cybercrime, harassment, stalking, reporting, privacy, or preserving digital evidence.</div></div><div className="stat-icon"><Icon name="shield" size={18} /></div></div><form onSubmit={submit}><div className="field"><label htmlFor="safeQuestion">Your question or situation</label><textarea id="safeQuestion" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!canOperate || busy} placeholder="For example: What details should I keep when documenting repeated unwanted messages?" /><span className="hint">Avoid entering passwords, account access codes, or unnecessary personal identifiers. Do not treat this as a legal determination.</span></div><div className="grid two safe-form-grid"><div className="field"><label htmlFor="jurisdiction">Jurisdiction (if relevant)</label><select id="jurisdiction" value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} disabled={!canOperate || busy}><option>India</option><option>Not sure yet</option><option>Other / outside India</option></select></div><div className="field"><label htmlFor="topic">Topic</label><select id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} disabled={!canOperate || busy}><option>Preserving records</option><option>Online harassment</option><option>Reporting options</option><option>Privacy and account security</option></select></div></div><button className="button" disabled={!canOperate || busy || !question.trim()} type="submit">{busy ? "Researching verified sources…" : "Explore guidance"} <Icon name="arrow" size={15} /></button></form><div className="topic-links"><button type="button" className="topic-link" onClick={() => setQuestion("How can I preserve original messages and screenshots?")} disabled={!canOperate || busy}>Preserving messages</button><button type="button" className="topic-link" onClick={() => setQuestion("What should I write in an incident log when some dates are uncertain?")} disabled={!canOperate || busy}>Incident logs</button><button type="button" className="topic-link" onClick={() => setQuestion("What privacy checks should I review after unwanted online contact?")} disabled={!canOperate || busy}>Privacy checks</button></div>{!canOperate ? <div className="notice info" style={{ marginTop: 15 }}><Icon name="info" size={15} /><span>Sign in to use the protected Legal Navigator. The shared knowledge base never receives private case evidence through this question form.</span></div> : null}</section>{result ? <section className="panel answer-panel"><div className="answer-eyebrow">{result.answer?.status === "grounded" ? "Grounded general information" : result.answer?.status === "blocked" ? "Urgent safety handoff" : "Unable to verify"}</div><h2>{result.answer?.status === "grounded" ? "Answer from the indexed and researched sources" : result.answer?.status === "blocked" ? "Use an emergency route now" : "No reliable answer was generated"}</h2>{result.answer?.text ? <div className="answer-copy"><p>{result.answer.text}</p></div> : <div className="answer-copy"><p>{result.warnings?.join(" ") || "The available sources do not support a grounded answer."}</p></div>}{result.answer?.claims?.length ? <div className="navigator-claims">{result.answer.claims.map((claim, index) => <div className="navigator-claim" key={`${claim.text}-${index}`}><p>{claim.text}</p><div className="claim-citations">{(claim.citation_chunk_ids || []).map((chunkId) => { const citation = citationMap.get(chunkId); return citation ? <a href={citation.source_url} target="_blank" rel="noreferrer" key={chunkId}>[{citation.citation_id}] {citation.title}{citation.section ? ` · ${citation.section}` : ""}{citation.page ? ` · p. ${citation.page}` : ""}</a> : null; })}</div></div>)}</div> : null}<div className="notice warning"><Icon name="alert" size={15} /><span>SafePath provides general information, not legal advice or a conclusion about an individual case. Retrieved passages and citations are shown so you can verify the source.</span></div></section> : <section className="panel answer-panel"><div className="answer-eyebrow">Sources first</div><h2>Ask a question when you are ready.</h2><div className="answer-copy"><p>Zenom researches current official web pages when configured, combines them with the approved corpus, and withholds claims it cannot trace to supporting passages.</p></div></section>}</div><aside className="safepath-aside"><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="shield" size={18} /></div><h3>You stay in control</h3><p>SafePath should offer options, not push you into a report, confrontation, or a decision you are not ready to make.</p></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="file" size={18} /></div><h3>Sources first</h3><p>Legal information needs current, official references. Each answer keeps the source title, section, page where available, and link close to the claim.</p><button className="safety-link" type="button" onClick={() => onNavigate("evidence")}>Keep organizing records <Icon name="arrow" size={14} /></button></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="alert" size={18} /></div><h3>Need urgent help?</h3><p>If you are in immediate danger, use local emergency services. In India, the official emergency response number is 112.</p><a className="safety-link" href="https://112.gov.in/" target="_blank" rel="noreferrer">Open 112.gov.in <Icon name="external" size={14} /></a></section></aside></div><p className="panel-subtitle safepath-disclaimer">SafePath provides general information, not legal advice. Availability of support channels may vary by location and circumstances.</p>
     </>
   );
 }
@@ -891,7 +922,7 @@ export default function App() {
         {workspaceState.status === "error" ? <div className="notice warning">Workspace data could not be loaded: {workspaceState.error}. <button className="button quiet" type="button" onClick={refreshWorkspace}>Try again</button></div> : null}
         {activeView === "dashboard" ? <DashboardView canOperate={canOperate} workspace={workspace} selectedCase={selectedCase} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} onCreateCase={handleCreateCase} onNavigate={navigate} /> : null}
          {activeView === "evidence" ? <EvidenceVaultView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} onUpload={handleUpload} onDownload={handleDownload} onDelete={handleDelete} onReconcile={handleReconcile} busy={busy} /> : null}
-        {activeView === "timeline" ? <TimelineView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} busy={busy} /> : null}
+        {activeView === "timeline" ? <TimelineView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
         {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
         {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
          {activeView === "privacy" ? <><PrivacyView session={session} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
