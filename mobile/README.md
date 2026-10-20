@@ -7,10 +7,11 @@ This directory contains the native Flutter client for the Zenom private workspac
 - 02 — Incident Timeline
 - Zenom SafePath
 - Complaint Builder
+- Trusted Circle
 - Privacy & Account
 - Storage Administration
 
-The client uses `supabase_flutter` for session/authentication and JSON Edge Function calls. Native evidence selection uses `file_picker`; verified evidence retrieval is saved with the platform file dialog. `url_launcher` is used only for the server-returned Google Drive authorization URL and source links. There is no WebView and no direct NVIDIA/Groq call from the app.
+The client uses `supabase_flutter` for session/authentication and JSON Edge Function calls. Native evidence selection uses `file_picker`; verified evidence retrieval is saved with the platform file dialog. `geolocator` requests one location snapshot only after an opted-in emergency lockout; it does not run continuous tracking. `url_launcher` is used only for the server-returned Google Drive authorization URL and source links. There is no WebView and no direct NVIDIA/Groq call from the app.
 
 ## Public configuration
 
@@ -50,12 +51,13 @@ The configured Supabase project must have the existing Zenom migrations and Edge
 - `legal-navigator`: `query`, `jurisdiction`, `topic`, `topK`
 - `google-drive-oauth-start`: `provider`
 - `google-drive-admin`: `disconnect`, `provider`
+- `security`: mandatory PIN setup/verification, short-lived app unlock token, Trusted Circle invitation/revocation, support requests, emergency location status, and server-side lock revocation
 
-RLS and ownership checks remain backend responsibilities. The mobile UI hides privileged provider controls unless `storage-status` returns `adminCapability.allowed == true`, but the Edge Functions enforce that capability independently.
+RLS, ownership, and app-unlock-token checks remain backend responsibilities. The mobile UI hides privileged provider controls unless `storage-status` returns `adminCapability.allowed == true`, but the Edge Functions enforce that capability independently. Private functions reject a remembered Supabase session without the short-lived token issued after successful PIN verification.
 
 ## Checks
 
-Flutter/Dart are not installed in the current development environment, so `flutter pub get`, `flutter analyze`, and device builds cannot be run here. The Dart sources are kept self-contained and follow the current Flutter APIs; run the following from `mobile/` on a Flutter-equipped machine:
+Run the following from `mobile/` after changing Flutter sources:
 
 ```text
 flutter pub get

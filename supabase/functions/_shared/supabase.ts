@@ -2,10 +2,11 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import { GoogleDriveAdapter, SupabaseStorageAdapter, StorageRouter, UnavailableDriveAuth, type StorageRoute, type StorageProvider, type SupabaseStorageBucket, type StorageRoutingPolicy } from "./storage.ts";
 import { DatabaseDriveAuth, SupabaseDriveCredentialStore } from "./drive-auth.ts";
 import { OAuthError, type AdministratorAuthorizer, type GoogleDriveProvider } from "./oauth.ts";
+import { sha256Hex } from "./hash.ts";
 
-export type AuthenticatedContext = { userId: string; client: SupabaseClient };
+export type AuthenticatedContext = { userId: string; client: SupabaseClient; appUnlockToken: string };
 
-export async function authenticatedContext(request: Request): Promise<AuthenticatedContext> {
+export async function authenticatedContext(request: Request, options: { requireAppUnlock?: boolean } = {}): Promise<AuthenticatedContext> {
   const authorization = request.headers.get("Authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   if (!token) throw new Error("Authentication is required.");
@@ -15,7 +16,14 @@ export async function authenticatedContext(request: Request): Promise<Authentica
   const client = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${token}` } } });
   const { data, error } = await client.auth.getUser(token);
   if (error || !data.user) throw new Error("Authentication could not be verified.");
-  return { userId: data.user.id, client };
+  const appUnlockToken = request.headers.get("x-zenom-app-lock")?.trim() || "";
+  if (options.requireAppUnlock !== false) {
+    if (!appUnlockToken) throw new Error("App lock verification is required.");
+    const tokenHash = await sha256Hex(new TextEncoder().encode(appUnlockToken));
+    const validation = await client.rpc("zenom_validate_app_unlock", { p_token_hash: tokenHash });
+    if (validation.error || validation.data !== true) throw new Error("App lock verification is required.");
+  }
+  return { userId: data.user.id, client, appUnlockToken };
 }
 
 export function serviceClient(): SupabaseClient {

@@ -169,9 +169,11 @@ ZENOM_EMBEDDING_MODEL=nvidia/nemotron-3-embed-1b
 ZENOM_EMBEDDING_DIMENSIONS=2048
 ZENOM_EMBEDDING_BATCH_SIZE=32
 NVIDIA_API_KEY=server-side-nvidia-api-key
-ZENOM_LLM_PROVIDER=nvidia
+ZENOM_LLM_PROVIDER=groq
 ZENOM_NVIDIA_CHAT_MODEL=deepseek-ai/deepseek-v4-flash
 ZENOM_GROQ_CHAT_MODEL=openai/gpt-oss-120b
+ZENOM_GROQ_BASE_URL=https://api.groq.com/openai/v1
+ZENOM_GROQ_REASONING_EFFORT=medium
 GROQ_API_KEY=server-side-groq-api-key
 # GEMINI_API_KEY is used only when Gemini is explicitly selected for embeddings.
 GEMINI_API_KEY=server-side-gemini-api-key
@@ -181,14 +183,44 @@ GEMINI_API_KEY=server-side-gemini-api-key
 TAVILY_API_KEY=server-side-tavily-api-key
 ZENOM_ENABLE_WEB_RESEARCH=true
 ZENOM_RESEARCH_SEARCH_URL=https://api.tavily.com/search
+
+# Trusted Circle server-side SMS delivery
+ZENOM_SMS_PROVIDER=twilio
+TWILIO_ACCOUNT_SID=server-side-twilio-account-sid
+TWILIO_AUTH_TOKEN=server-side-twilio-auth-token
+TWILIO_FROM_NUMBER=server-side-twilio-from-number
+ZENOM_TRUSTED_CIRCLE_INVITE_URL=https://your-web-origin.example/trusted-circle/accept
 ```
 
 The embedding provider is never inferred from whichever key happens to exist.
-NVIDIA is the default for both the 2048-dimensional retrieval embeddings and
-DeepSeek V4 Flash answer generation. Set `ZENOM_LLM_PROVIDER=groq` to select
-Groq answer generation independently; this does not change stored vectors or
-retrieval. Configure these values with `supabase secrets set` for deployed Edge
-Functions and in the ignored local `.env` for server-side ingestion.
+NVIDIA remains the default for the 2048-dimensional retrieval embeddings, while
+Groq is the default for answer generation. Set `ZENOM_LLM_PROVIDER=nvidia` to
+select NVIDIA answer generation explicitly; changing the answer provider does
+not change stored vectors or retrieval. Configure these values with
+`supabase secrets set` for deployed Edge Functions and in the ignored local
+`.env` for server-side ingestion.
+
+### Trusted Circle and app lock
+
+After authentication, Zenom requires a six-digit server-verified app PIN and at
+least one Trusted Circle invitation accepted with phone verification before it
+loads private workspace records. Three consecutive failed PIN attempts create
+one short-lived emergency event for that lockout episode. Only accepted,
+phone-verified contacts can receive the server-reported SMS alert; contacts do
+not receive account or evidence access. Configure the server-side Twilio values
+and `ZENOM_TRUSTED_CIRCLE_INVITE_URL` from `.env.example` to enable real SMS
+delivery. Missing delivery configuration is reported as failed or unconfirmed
+rather than as a successful send. Location is requested only at an emergency moment
+when the user has opted in; this app does not provide continuous tracking or
+operating-system-level device protection.
+
+After a successful PIN verification, the security function issues a short-lived
+unlock token held only in client memory. The shared authenticated Edge Function
+context requires that token for private case, evidence, storage, Legal
+Navigator, account, and Drive operations; locking revokes it server-side when
+the client can reach the backend. A browser tab, extension, developer tools,
+device compromise, or operating-system compromise remains outside the app
+lock's guarantees.
 
 The OAuth start function accepts only an active administrator, creates a
 short-lived single-use state, and sends the administrator to Google. The

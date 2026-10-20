@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
@@ -27,17 +28,22 @@ class ZenomController extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSubscription;
   WorkspaceData workspace = const WorkspaceData.empty();
   StorageStatus? storageStatus;
+  SecurityStatus? securityStatus;
   bool sessionLoading = false;
   bool workspaceLoading = false;
   bool storageLoading = false;
+  bool securityLoading = false;
+  bool securityBusy = false;
+  bool unlocked = false;
   bool busy = false;
   String? workspaceError;
   String? storageError;
+  String? securityError;
   String selectedCaseId = '';
   AppNotice? notice;
 
   Session? get session => _session;
-  bool get canOperate => configured && _session != null;
+  bool get canOperate => configured && _session != null && unlocked && securityStatus?.setupComplete == true;
   CaseRecord? get selectedCase {
     for (final item in workspace.cases) {
       if (item.id == selectedCaseId) return item;
@@ -67,23 +73,38 @@ class ZenomController extends ChangeNotifier {
         _session?.user.id != next?.user.id;
     _session = next;
     sessionLoading = false;
-    if (!changed && !(next != null && workspace.cases.isEmpty)) {
+    if (!changed && !(next != null && securityStatus == null)) {
       notifyListeners();
       return;
     }
     if (next == null) {
+      unawaited(repository.lockApp());
       workspace = const WorkspaceData.empty();
       storageStatus = null;
+      securityStatus = null;
       workspaceError = null;
       storageError = null;
+      securityError = null;
       selectedCaseId = '';
       workspaceLoading = false;
       storageLoading = false;
+      securityLoading = false;
+      securityBusy = false;
+      unlocked = false;
       notifyListeners();
       return;
     }
+    workspace = const WorkspaceData.empty();
+    storageStatus = null;
+    securityStatus = null;
+    workspaceError = null;
+    storageError = null;
+    securityError = null;
+    selectedCaseId = '';
+    unlocked = false;
+    repository.clearAppUnlockToken();
     notifyListeners();
-    if (load) unawaited(refreshAll());
+    if (load) unawaited(refreshSecurity());
   }
 
   Future<void> disposeController() async {
@@ -120,6 +141,197 @@ class ZenomController extends ChangeNotifier {
     } catch (error) {
       setNotice(_message(error, 'Sign out failed.'), NoticeType.error);
     }
+  }
+
+  Future<void> refreshSecurity() async {
+    if (_session == null || !configured) return;
+    securityLoading = true;
+    securityError = null;
+    notifyListeners();
+    try {
+      securityStatus = await repository.getSecurityStatus();
+      if (securityStatus?.setupComplete != true) {
+        unlocked = false;
+        workspace = const WorkspaceData.empty();
+        storageStatus = null;
+      }
+    } catch (error) {
+      securityStatus = null;
+      securityError = _message(error, 'Security setup could not be checked.');
+      unlocked = false;
+      workspace = const WorkspaceData.empty();
+      storageStatus = null;
+    } finally {
+      securityLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> setupAppPin({required String pin, required String confirmation, required bool locationConsent}) async {
+    securityBusy = true;
+    securityError = null;
+    notifyListeners();
+    try {
+      securityStatus = await repository.setupAppPin(pin: pin, confirmation: confirmation, locationConsent: locationConsent);
+      unlocked = false;
+      setNotice('The app PIN was saved. Invite and verify at least one trusted contact before opening the workspace.', NoticeType.success);
+      return true;
+    } catch (error) {
+      securityError = _message(error, 'The app PIN could not be saved.');
+      setNotice(securityError!, NoticeType.error);
+      return false;
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<JsonMap?> inviteTrustedContact({required String name, required String relationship, required String phone}) async {
+    securityBusy = true;
+    notice = null;
+    notifyListeners();
+    try {
+      final result = await repository.inviteTrustedContact(name: name.trim(), relationship: relationship.trim(), phone: phone.trim());
+      await refreshSecurity();
+      final delivery = mapValue(result['delivery']);
+      final status = stringValue(delivery['status']);
+      setNotice(
+        status == 'sent' ? 'Invitation sent. The workspace opens after the contact accepts and verifies their phone.' : 'The invitation was recorded, but SMS delivery is not confirmed.',
+        status == 'sent' ? NoticeType.success : NoticeType.warning,
+      );
+      return result;
+    } catch (error) {
+      setNotice(_message(error, 'The trusted contact invitation failed.'), NoticeType.error);
+      return null;
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> revokeTrustedContact(String contactId) async {
+    securityBusy = true;
+    notice = null;
+    notifyListeners();
+    try {
+      securityStatus = await repository.revokeTrustedContact(contactId);
+      if (securityStatus?.setupComplete != true) lock();
+      setNotice('The trusted contact was revoked.', NoticeType.success);
+    } catch (error) {
+      setNotice(_message(error, 'The trusted contact could not be revoked.'), NoticeType.error);
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> setLocationConsent(bool enabled) async {
+    securityBusy = true;
+    notice = null;
+    notifyListeners();
+    try {
+      securityStatus = await repository.setLocationConsent(enabled);
+      setNotice(enabled ? 'One-time emergency location consent enabled.' : 'One-time emergency location consent disabled.', NoticeType.success);
+    } catch (error) {
+      setNotice(_message(error, 'Location consent could not be saved.'), NoticeType.error);
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> unlockWithPin(String pin) async {
+    securityBusy = true;
+    securityError = null;
+    notice = null;
+    notifyListeners();
+    try {
+      final result = await repository.verifyAppPin(pin);
+      if (result.succeeded) {
+        final unlockToken = result.appUnlockToken;
+        if (unlockToken == null || unlockToken.isEmpty) {
+          securityError = 'App unlock could not be issued.';
+          return false;
+        }
+        repository.setAppUnlockToken(unlockToken);
+        unlocked = true;
+        await refreshAll();
+        return true;
+      }
+      if (result.eventId != null) {
+        unawaited(_captureEmergencyLocation(result.eventId!));
+      }
+      securityError = 'PIN could not be verified.';
+      return false;
+    } catch (error) {
+      securityError = _message(error, 'PIN verification is unavailable.');
+      return false;
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _captureEmergencyLocation(String eventId) async {
+    if (securityStatus?.locationConsent != true) {
+      await repository.updateEmergencyLocation(eventId: eventId, status: 'permission_denied').catchError((_) => <String, dynamic>{});
+      return;
+    }
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        await repository.updateEmergencyLocation(eventId: eventId, status: 'unavailable');
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever || permission == LocationPermission.unableToDetermine) {
+        await repository.updateEmergencyLocation(eventId: eventId, status: 'permission_denied');
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 10)),
+      );
+      await repository.updateEmergencyLocation(
+        eventId: eventId,
+        status: 'available',
+        latitude: position.latitude,
+        longitude: position.longitude,
+        accuracyMeters: position.accuracy,
+      );
+    } catch (_) {
+      await repository.updateEmergencyLocation(eventId: eventId, status: 'unavailable').catchError((_) => <String, dynamic>{});
+    }
+  }
+
+  Future<JsonMap?> askTrustedCircleSupport({required String message, required List<String> contactIds, required bool confirmed}) async {
+    securityBusy = true;
+    notice = null;
+    notifyListeners();
+    try {
+      final result = await repository.askTrustedCircleSupport(message: message.trim(), contactIds: contactIds, confirmed: confirmed);
+      final status = stringValue(result['status']);
+      setNotice(status == 'sent' ? 'Support request sent to the selected trusted contacts.' : 'The request was recorded, but delivery was not fully confirmed.', status == 'sent' ? NoticeType.success : NoticeType.warning);
+      return result;
+    } catch (error) {
+      setNotice(_message(error, 'The support request could not be sent.'), NoticeType.error);
+      return null;
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  void lock() {
+    unawaited(repository.lockApp());
+    unlocked = false;
+    workspace = const WorkspaceData.empty();
+    storageStatus = null;
+    workspaceError = null;
+    storageError = null;
+    selectedCaseId = '';
+    workspaceLoading = false;
+    storageLoading = false;
+    notifyListeners();
   }
 
   Future<void> refreshAll() async {

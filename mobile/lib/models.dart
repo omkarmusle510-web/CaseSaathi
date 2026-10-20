@@ -507,6 +507,82 @@ class LegalNavigatorResult {
       );
 }
 
+class TrustedContact {
+  const TrustedContact({
+    required this.id,
+    required this.name,
+    required this.relationship,
+    required this.phone,
+    required this.status,
+    required this.phoneVerified,
+    this.acceptedAt,
+    this.invitation,
+  });
+
+  final String id;
+  final String name;
+  final String relationship;
+  final String phone;
+  final String status;
+  final bool phoneVerified;
+  final DateTime? acceptedAt;
+  final JsonMap? invitation;
+
+  factory TrustedContact.fromJson(JsonMap json) => TrustedContact(
+        id: stringValue(json['id']),
+        name: stringValue(json['name'], 'Trusted contact'),
+        relationship: stringValue(json['relationship']),
+        phone: stringValue(json['phone']),
+        status: stringValue(json['status'], 'pending'),
+        phoneVerified: json['phoneVerified'] == true,
+        acceptedAt: dateValue(json['acceptedAt']),
+        invitation: json['invitation'] is Map ? mapValue(json['invitation']) : null,
+      );
+}
+
+class SecurityStatus {
+  const SecurityStatus({
+    required this.pinConfigured,
+    required this.trustedContactCount,
+    required this.setupComplete,
+    required this.locationConsent,
+    required this.locked,
+    required this.contacts,
+  });
+
+  final bool pinConfigured;
+  final int trustedContactCount;
+  final bool setupComplete;
+  final bool locationConsent;
+  final bool locked;
+  final List<TrustedContact> contacts;
+
+  factory SecurityStatus.fromJson(JsonMap json) => SecurityStatus(
+        pinConfigured: json['pinConfigured'] == true,
+        trustedContactCount: (json['trustedContactCount'] as num?)?.toInt() ?? 0,
+        setupComplete: json['setupComplete'] == true,
+        locationConsent: json['locationConsent'] == true,
+        locked: json['locked'] == true,
+        contacts: mapList(json['contacts']).map(TrustedContact.fromJson).toList(),
+      );
+}
+
+class PinVerificationResult {
+  const PinVerificationResult({required this.status, this.eventId, this.appUnlockToken});
+
+  final String status;
+  final String? eventId;
+  final String? appUnlockToken;
+
+  bool get succeeded => status == 'success';
+
+  factory PinVerificationResult.fromJson(JsonMap json) => PinVerificationResult(
+    status: stringValue(json['status']),
+    eventId: nullableString(json['eventId']),
+    appUnlockToken: nullableString(json['appUnlockToken']),
+  );
+}
+
 class DriveAuthorization {
   const DriveAuthorization({required this.provider, required this.authorizationUrl, this.expiresAt});
 

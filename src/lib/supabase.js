@@ -10,6 +10,20 @@ export const supabase = supabaseConfigured
     })
   : null;
 
+let appUnlockToken = "";
+
+export function setAppUnlockToken(token) {
+  appUnlockToken = typeof token === "string" ? token : "";
+}
+
+export function clearAppUnlockToken() {
+  appUnlockToken = "";
+}
+
+export function appUnlockHeaders() {
+  return appUnlockToken ? { "x-zenom-app-lock": appUnlockToken } : {};
+}
+
 export function configurationMessage() {
   return "Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local; no case or evidence is stored in this browser-only state.";
 }

@@ -1,20 +1,37 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addIncident,
   addTimelineEvent,
   askLegalNavigator,
+  askTrustedCircleSupport,
   createCaseRecord,
   deleteAccount,
   deleteEvidence,
   disconnectDrive,
   downloadEvidence,
   getStorageStatus,
+  getSecurityStatus,
+  inviteTrustedContact,
+  lockApp,
   loadWorkspace,
   reconcileEvidence,
+  revokeTrustedContact,
+  setLocationConsent,
+  setupAppPin,
   startDriveAuthorization,
+  updateEmergencyLocation,
   uploadEvidence,
+  verifyAppPin,
 } from "./lib/api.js";
-import { configurationMessage, supabase, supabaseConfigured } from "./lib/supabase.js";
+import { clearAppUnlockToken, configurationMessage, supabase, supabaseConfigured } from "./lib/supabase.js";
+import {
+  AppLockScreen,
+  SecurityErrorScreen,
+  SecurityLoadingScreen,
+  SecuritySetupGate,
+  TrustedCircleView,
+  TrustedInvitationAcceptView,
+} from "./security.jsx";
 
 const PRIMARY_VIEWS = [
   { id: "dashboard", label: "Dashboard" },
@@ -25,6 +42,7 @@ const PRIMARY_VIEWS = [
 ];
 
 const SECONDARY_VIEWS = [
+  { id: "trusted-circle", label: "Trusted Circle" },
   { id: "privacy", label: "Privacy & Account" },
   { id: "storage-admin", label: "Storage Administration" },
 ];
@@ -72,6 +90,11 @@ function getInitialView() {
   if (typeof window === "undefined") return "dashboard";
   const requested = window.location.hash.replace(/^#/, "");
   return [...PRIMARY_VIEWS, ...SECONDARY_VIEWS].some((view) => view.id === requested) ? requested : "dashboard";
+}
+
+function getInvitationToken() {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("token") || "";
 }
 
 function formatDate(value, fallback = "Date not confirmed") {
@@ -182,7 +205,7 @@ function AuthPanel({ session, onSession, onNotice, loading }) {
 
 function Navigation({ activeView, onNavigate, isAdmin, workspace }) {
   const evidenceCount = workspace?.evidence?.filter((item) => item.storage_status !== "deleted").length || 0;
-  const iconFor = (view) => view.id === "dashboard" ? "grid" : view.id === "evidence" ? "folder" : view.id === "timeline" ? "clock" : view.id === "safepath" ? "shield" : "file";
+  const iconFor = (view) => view.id === "dashboard" ? "grid" : view.id === "evidence" ? "folder" : view.id === "timeline" ? "clock" : view.id === "safepath" ? "shield" : view.id === "trusted-circle" ? "user" : "file";
   const mobileLabel = (view) => view.id === "timeline" ? "Timeline" : view.id === "safepath" ? "SafePath" : view.id === "complaint" ? "Complaint" : view.label;
   return (
     <>
@@ -199,7 +222,8 @@ function Navigation({ activeView, onNavigate, isAdmin, workspace }) {
         </nav>
         <div className="sidebar-bottom">
           <div className="privacy-note"><span className="privacy-dot" /><span><strong>Private by default</strong><small>{supabaseConfigured ? "Protected workspace" : "Configuration required"}</small></span></div>
-          <button className={`nav-link settings-link ${activeView === "privacy" ? "active" : ""}`} type="button" onClick={() => onNavigate("privacy")}><span className="nav-icon"><Icon name="settings" size={18} /></span><span>Settings &amp; privacy</span></button>
+           <button className={`nav-link settings-link ${activeView === "privacy" ? "active" : ""}`} type="button" onClick={() => onNavigate("privacy")}><span className="nav-icon"><Icon name="settings" size={18} /></span><span>Settings &amp; privacy</span></button>
+           <button className={`nav-link settings-link ${activeView === "trusted-circle" ? "active" : ""}`} type="button" onClick={() => onNavigate("trusted-circle")}><span className="nav-icon"><Icon name="user" size={18} /></span><span>Trusted Circle</span></button>
           {isAdmin ? <button className={`nav-link admin-shortcut ${activeView === "storage-admin" ? "active" : ""}`} type="button" onClick={() => onNavigate("storage-admin")}><span className="nav-icon"><Icon name="shield" size={18} /></span><span>Admin preview</span><span className="tiny-demo">ADMIN</span></button> : null}
         </div>
       </aside>
@@ -688,6 +712,7 @@ function StorageAdminView({ storageStatus, storageState, onRefresh, onConnect, o
 
 export default function App() {
   const [session, setSession] = useState(null);
+  const sessionRef = useRef(null);
   const [sessionLoading, setSessionLoading] = useState(Boolean(supabase));
   const [notice, setNotice] = useState(null);
   const [activeView, setActiveView] = useState(getInitialView);
@@ -697,12 +722,18 @@ export default function App() {
   const [storageState, setStorageState] = useState({ status: "idle", error: null });
   const [selectedCaseId, setSelectedCaseId] = useState(() => typeof window === "undefined" ? "" : window.localStorage.getItem("zenom:selectedCaseId") || "");
   const [busy, setBusy] = useState(false);
+  const [securityState, setSecurityState] = useState({ status: "idle", data: null, error: null });
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [lockError, setLockError] = useState("");
   const [discreetMode, setDiscreetMode] = useState(false);
   const [quickExit, setQuickExit] = useState(false);
 
   const selectedCase = workspace.cases.find((item) => item.id === selectedCaseId) || workspace.cases[0] || null;
   const effectiveCaseId = selectedCase?.id || "";
-  const canOperate = supabaseConfigured && Boolean(session);
+  const security = securityState.data;
+  const securitySetupComplete = Boolean(security?.setupComplete);
+  const canOperate = supabaseConfigured && Boolean(session) && unlocked && securitySetupComplete;
   const isAdmin = storageStatus?.adminCapability?.allowed === true;
   const setupHint = useMemo(() => {
     if (!supabaseConfigured) return configurationMessage();
@@ -717,8 +748,24 @@ export default function App() {
   }
 
   function handleSession(nextSession) {
+    const currentSession = sessionRef.current;
+    const changed = currentSession?.access_token !== nextSession?.access_token || currentSession?.user?.id !== nextSession?.user?.id;
+    sessionRef.current = nextSession;
     setSession(nextSession);
     if (!nextSession) {
+      clearAppUnlockToken();
+      setUnlocked(false);
+      setLockError("");
+      setSecurityState({ status: "idle", data: null, error: null });
+      setWorkspace(EMPTY_WORKSPACE);
+      setWorkspaceState({ status: "idle", error: null });
+      setStorageStatus(null);
+      setStorageState({ status: "idle", error: null });
+    } else if (changed) {
+      clearAppUnlockToken();
+      setUnlocked(false);
+      setLockError("");
+      setSecurityState({ status: "idle", data: null, error: null });
       setWorkspace(EMPTY_WORKSPACE);
       setWorkspaceState({ status: "idle", error: null });
       setStorageStatus(null);
@@ -732,6 +779,25 @@ export default function App() {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  async function refreshSecurity() {
+    if (!session) return null;
+    setSecurityState((current) => ({ ...current, status: "loading", error: null }));
+    try {
+      const data = await getSecurityStatus();
+      setSecurityState({ status: "ready", data: data || null, error: null });
+      return data;
+    } catch (error) {
+      setSecurityState({ status: "error", data: null, error: error.message || "Security setup could not be checked." });
+      return null;
+    }
+  }
+
+  useEffect(() => {
+    if (!session) return undefined;
+    refreshSecurity();
+    return undefined;
+  }, [session?.access_token, session?.user?.id]);
 
   useEffect(() => {
     if (!supabase) {
@@ -788,6 +854,122 @@ export default function App() {
     }
   }
 
+  async function handleSetupPin(input) {
+    setSecurityBusy(true);
+    setLockError("");
+    try {
+      const data = await setupAppPin(input);
+      setSecurityState({ status: "ready", data, error: null });
+      return data;
+    } catch (error) {
+      setSecurityState((current) => ({ ...current, error: error.message || "The app PIN could not be saved." }));
+      setLockError(error.message || "The app PIN could not be saved.");
+      return null;
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleInviteContact(input) {
+    setSecurityBusy(true);
+    try {
+      const result = await inviteTrustedContact(input);
+      await refreshSecurity();
+      return result;
+    } catch (error) {
+      const message = error.message || "The trusted contact invitation failed.";
+      setSecurityState((current) => ({ ...current, error: message }));
+      return null;
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleLocationConsent(enabled) {
+    setSecurityBusy(true);
+    try {
+      const data = await setLocationConsent(enabled);
+      setSecurityState({ status: "ready", data, error: null });
+    } catch (error) {
+      setNotice({ type: "error", message: error.message || "Location consent could not be saved." });
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleRevokeContact(contactId) {
+    setSecurityBusy(true);
+    try {
+      await revokeTrustedContact(contactId);
+      await refreshSecurity();
+      setNotice({ type: "success", message: "The trusted contact was revoked." });
+    } catch (error) {
+      setNotice({ type: "error", message: error.message || "The trusted contact could not be revoked." });
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleSupportRequest(input) {
+    setSecurityBusy(true);
+    try {
+      return await askTrustedCircleSupport(input);
+    } catch (error) {
+      setNotice({ type: "error", message: error.message || "The support request could not be sent." });
+      return null;
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function captureEmergencyLocation(eventId) {
+    if (!security?.locationConsent) {
+      await updateEmergencyLocation({ eventId, status: "permission_denied" }).catch(() => undefined);
+      return;
+    }
+    if (!navigator.geolocation) {
+      await updateEmergencyLocation({ eventId, status: "unavailable" }).catch(() => undefined);
+      return;
+    }
+    await new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          updateEmergencyLocation({
+            eventId,
+            status: "available",
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracyMeters: position.coords.accuracy,
+          }).catch(() => undefined).finally(resolve);
+        },
+        () => {
+          updateEmergencyLocation({ eventId, status: "unavailable" }).catch(() => undefined).finally(resolve);
+        },
+        { enableHighAccuracy: false, maximumAge: 0, timeout: 10_000 },
+      );
+    });
+  }
+
+  async function handleUnlock(pin) {
+    setSecurityBusy(true);
+    setLockError("");
+    try {
+      const result = await verifyAppPin(pin);
+      if (result?.status === "success") {
+        setUnlocked(true);
+        return true;
+      }
+      if (result?.eventId) void captureEmergencyLocation(result.eventId);
+      setLockError("PIN could not be verified.");
+      return false;
+    } catch (error) {
+      setLockError(error.message || "PIN verification is unavailable.");
+      return false;
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (canOperate) {
       refreshWorkspace();
@@ -799,6 +981,26 @@ export default function App() {
       setStorageState({ status: "idle", error: null });
     }
   }, [canOperate]);
+
+  useEffect(() => {
+    if (!session || !unlocked) return undefined;
+    const lock = () => {
+      void lockApp().catch(() => undefined);
+      setUnlocked(false);
+      setLockError("");
+      setWorkspace(EMPTY_WORKSPACE);
+      setWorkspaceState({ status: "idle", error: null });
+      setStorageStatus(null);
+      setStorageState({ status: "idle", error: null });
+    };
+    const onVisibility = () => { if (document.hidden) lock(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", lock);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", lock);
+    };
+  }, [session?.access_token, unlocked]);
 
   function selectCase(caseId) {
     setSelectedCaseId(caseId);
@@ -903,6 +1105,23 @@ export default function App() {
   }
 
   const activeViewLabel = [...PRIMARY_VIEWS, ...SECONDARY_VIEWS].find((view) => view.id === activeView)?.label || "Dashboard";
+  const invitationToken = getInvitationToken();
+
+  if (invitationToken) return <TrustedInvitationAcceptView />;
+
+  if (session && securityState.status !== "ready") {
+    return securityState.status === "error"
+      ? <SecurityErrorScreen message={securityState.error || "Security setup could not be checked."} onRetry={refreshSecurity} />
+      : <SecurityLoadingScreen />;
+  }
+
+  if (session && securityState.status === "ready" && !securitySetupComplete) {
+    return <SecuritySetupGate security={security} busy={securityBusy} error={securityState.error} onSetupPin={handleSetupPin} onInvite={handleInviteContact} onRefresh={refreshSecurity} />;
+  }
+
+  if (session && securitySetupComplete && !unlocked) {
+    return <AppLockScreen onUnlock={handleUnlock} busy={securityBusy} error={lockError} />;
+  }
 
   if (quickExit) {
     return <div className="quick-exit-screen"><div className="neutral-page"><button className="brand" type="button" onClick={() => setQuickExit(false)}><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></button><h1>Workspace paused.</h1><p className="lede">This screen is a neutral pause from the Zenom workspace. It does not clear browser history, downloads, or cached content.</p><div className="neutral-note"><h2>Return when you are ready</h2><p>Your authenticated case records remain unchanged. Use the button below to return to the current workspace.</p><button className="button" type="button" onClick={() => setQuickExit(false)}>Return to Zenom</button></div><p className="prototype-warning">Quick exit is a visual workspace control. It is not an operating-system privacy or emergency feature.</p></div></div>;
@@ -922,10 +1141,11 @@ export default function App() {
         {workspaceState.status === "error" ? <div className="notice warning">Workspace data could not be loaded: {workspaceState.error}. <button className="button quiet" type="button" onClick={refreshWorkspace}>Try again</button></div> : null}
         {activeView === "dashboard" ? <DashboardView canOperate={canOperate} workspace={workspace} selectedCase={selectedCase} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} onCreateCase={handleCreateCase} onNavigate={navigate} /> : null}
          {activeView === "evidence" ? <EvidenceVaultView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} onUpload={handleUpload} onDownload={handleDownload} onDelete={handleDelete} onReconcile={handleReconcile} busy={busy} /> : null}
-        {activeView === "timeline" ? <TimelineView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
-        {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
-        {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
-         {activeView === "privacy" ? <><PrivacyView session={session} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
+         {activeView === "timeline" ? <TimelineView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
+         {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
+         {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
+         {activeView === "trusted-circle" ? <TrustedCircleView security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onRefresh={refreshSecurity} /> : null}
+          {activeView === "privacy" ? <><PrivacyView session={session} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
         {activeView === "storage-admin" ? <StorageAdminView storageStatus={storageStatus} storageState={storageState} onRefresh={refreshStorageStatus} onConnect={handleConnect} onDisconnect={handleDisconnect} busy={busy} /> : null}
         </main>
         <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>

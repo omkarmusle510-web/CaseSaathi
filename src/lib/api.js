@@ -1,12 +1,14 @@
-import { supabase, supabaseConfigured, supabaseUrl } from "./supabase.js";
+import { appUnlockHeaders, clearAppUnlockToken, setAppUnlockToken, supabase, supabaseConfigured, supabaseUrl } from "./supabase.js";
 
 export async function invokeEdgeFunction(name, body, options = {}) {
   if (!supabaseConfigured || !supabase) {
     throw new Error("Supabase Edge Functions are unavailable until the project is configured.");
   }
+  const { headers: optionHeaders, ...otherOptions } = options;
   const { data, error } = await supabase.functions.invoke(name, {
     body,
-    ...options,
+    ...otherOptions,
+    headers: { ...appUnlockHeaders(), ...(optionHeaders || {}) },
   });
   if (error) throw new Error(error.message || `The ${name} operation failed.`);
   return data;
@@ -96,6 +98,7 @@ export async function downloadEvidence(evidenceId) {
     headers: {
       Authorization: `Bearer ${token}`,
       apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+      ...appUnlockHeaders(),
     },
   });
   if (!response.ok) {
@@ -124,4 +127,72 @@ export async function disconnectDrive(provider) {
 
 export async function deleteAccount() {
   return invokeEdgeFunction("account-delete", {});
+}
+
+export async function getSecurityStatus() {
+  return invokeEdgeFunction("security", { action: "status" });
+}
+
+export async function setupAppPin({ pin, confirmation, locationConsent = false }) {
+  return invokeEdgeFunction("security", {
+    action: "setup_pin",
+    pin,
+    confirmation,
+    locationConsent,
+  });
+}
+
+export async function setLocationConsent(enabled) {
+  return invokeEdgeFunction("security", { action: "set_location_consent", enabled });
+}
+
+export async function verifyAppPin(pin) {
+  const result = await invokeEdgeFunction("security", { action: "verify_pin", pin });
+  if (result?.appUnlockToken) setAppUnlockToken(result.appUnlockToken);
+  return result;
+}
+
+export async function lockApp() {
+  try {
+    return await invokeEdgeFunction("security", { action: "lock" });
+  } finally {
+    clearAppUnlockToken();
+  }
+}
+
+export async function inviteTrustedContact({ name, relationship = "", phone }) {
+  return invokeEdgeFunction("security", {
+    action: "invite_contact",
+    name,
+    relationship,
+    phone,
+  });
+}
+
+export async function revokeTrustedContact(contactId) {
+  return invokeEdgeFunction("security", { action: "revoke_contact", contactId });
+}
+
+export async function askTrustedCircleSupport({ message, contactIds = [], confirmed = false }) {
+  return invokeEdgeFunction("security", {
+    action: "ask_support",
+    message,
+    contactIds,
+    confirmed,
+  });
+}
+
+export async function updateEmergencyLocation({ eventId, status, latitude, longitude, accuracyMeters }) {
+  return invokeEdgeFunction("security", {
+    action: "update_emergency_location",
+    eventId,
+    status,
+    latitude,
+    longitude,
+    accuracyMeters,
+  });
+}
+
+export async function acceptTrustedInvitation({ token, code }) {
+  return invokeEdgeFunction("security", { action: "accept_invitation", token, code });
 }

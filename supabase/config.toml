@@ -21,6 +21,9 @@ verify_jwt = true
 [functions.legal-navigator]
 verify_jwt = true
 
+[functions.security]
+verify_jwt = false
+
 [functions.google-drive-oauth-start]
 verify_jwt = true
 

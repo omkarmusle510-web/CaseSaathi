@@ -12,8 +12,9 @@ import 'privacy_screen.dart';
 import 'safepath_screen.dart';
 import 'storage_admin_screen.dart';
 import 'timeline_screen.dart';
+import 'trusted_circle_screen.dart';
 
-enum AppSection { dashboard, evidence, timeline, safepath, complaint, privacy, storageAdmin }
+enum AppSection { dashboard, evidence, timeline, safepath, complaint, trustedCircle, privacy, storageAdmin }
 
 class AppShellScope extends InheritedWidget {
   const AppShellScope({super.key, required this.navigate, required super.child});
@@ -50,6 +51,7 @@ class _AppShellState extends State<AppShell> {
     AppSection.timeline: 'timeline',
     AppSection.safepath: 'safepath',
     AppSection.complaint: 'complaint',
+    AppSection.trustedCircle: 'trusted-circle',
     AppSection.privacy: 'privacy',
     AppSection.storageAdmin: 'storage-admin',
   };
@@ -61,6 +63,7 @@ class _AppShellState extends State<AppShell> {
       AppSection.timeline => '02 — Incident Timeline',
       AppSection.safepath => 'Zenom SafePath',
       AppSection.complaint => 'Complaint Builder',
+      AppSection.trustedCircle => 'Trusted Circle',
       AppSection.privacy => 'Privacy & Account',
       AppSection.storageAdmin => 'Storage Administration',
     };
@@ -181,6 +184,7 @@ class _AppShellState extends State<AppShell> {
       AppSection.timeline => TimelineScreen(controller: controller),
       AppSection.safepath => SafePathScreen(controller: controller),
       AppSection.complaint => ComplaintScreen(controller: controller),
+      AppSection.trustedCircle => TrustedCircleScreen(controller: controller),
       AppSection.privacy => PrivacyScreen(controller: controller, onNavigate: () => _navigate(AppSection.dashboard)),
       AppSection.storageAdmin => StorageAdminScreen(controller: controller),
     };
@@ -206,6 +210,7 @@ class _AppShellState extends State<AppShell> {
               (section: AppSection.timeline, label: '02 — Incident Timeline', icon: Icons.schedule_outlined),
               (section: AppSection.safepath, label: 'Zenom SafePath', icon: Icons.shield_outlined),
               (section: AppSection.complaint, label: 'Complaint Builder', icon: Icons.description_outlined),
+              (section: AppSection.trustedCircle, label: 'Trusted Circle', icon: Icons.people_outline),
             ].map((item) => _drawerItem(item.section, item.label, item.icon)),
             const Spacer(),
             Container(

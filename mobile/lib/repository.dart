@@ -20,10 +20,21 @@ class ZenomRepository {
   final SupabaseClient client;
   final String supabaseUrl;
   final String anonKey;
+  String _appUnlockToken = '';
+
+  void setAppUnlockToken(String token) {
+    _appUnlockToken = token;
+  }
+
+  void clearAppUnlockToken() {
+    _appUnlockToken = '';
+  }
 
   Future<JsonMap> _invoke(String functionName, JsonMap body) async {
     try {
-      final response = await client.functions.invoke(functionName, body: body);
+      final response = await client.functions.invoke(functionName, body: body, headers: <String, String>{
+        if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
+      });
       final data = response.data;
       if (data is Map) return Map<String, dynamic>.from(data);
       if (data is String && data.isNotEmpty) {
@@ -114,6 +125,73 @@ class ZenomRepository {
     return StorageStatus.fromJson(data);
   }
 
+  Future<SecurityStatus> getSecurityStatus() async {
+    final data = await _invoke('security', <String, dynamic>{'action': 'status'});
+    return SecurityStatus.fromJson(data);
+  }
+
+  Future<SecurityStatus> setupAppPin({required String pin, required String confirmation, required bool locationConsent}) async {
+    final data = await _invoke('security', <String, dynamic>{
+      'action': 'setup_pin',
+      'pin': pin,
+      'confirmation': confirmation,
+      'locationConsent': locationConsent,
+    });
+    return SecurityStatus.fromJson(data);
+  }
+
+  Future<SecurityStatus> setLocationConsent(bool enabled) async {
+    final data = await _invoke('security', <String, dynamic>{'action': 'set_location_consent', 'enabled': enabled});
+    return SecurityStatus.fromJson(data);
+  }
+
+  Future<PinVerificationResult> verifyAppPin(String pin) async {
+    final data = await _invoke('security', <String, dynamic>{'action': 'verify_pin', 'pin': pin});
+    return PinVerificationResult.fromJson(data);
+  }
+
+  Future<void> lockApp() async {
+    try {
+      await _invoke('security', <String, dynamic>{'action': 'lock'});
+    } finally {
+      clearAppUnlockToken();
+    }
+  }
+
+  Future<JsonMap> inviteTrustedContact({required String name, required String relationship, required String phone}) {
+    return _invoke('security', <String, dynamic>{
+      'action': 'invite_contact',
+      'name': name,
+      'relationship': relationship,
+      'phone': phone,
+    });
+  }
+
+  Future<SecurityStatus> revokeTrustedContact(String contactId) async {
+    final data = await _invoke('security', <String, dynamic>{'action': 'revoke_contact', 'contactId': contactId});
+    return SecurityStatus.fromJson(data);
+  }
+
+  Future<JsonMap> askTrustedCircleSupport({required String message, required List<String> contactIds, required bool confirmed}) {
+    return _invoke('security', <String, dynamic>{
+      'action': 'ask_support',
+      'message': message,
+      'contactIds': contactIds,
+      'confirmed': confirmed,
+    });
+  }
+
+  Future<JsonMap> updateEmergencyLocation({required String eventId, required String status, double? latitude, double? longitude, double? accuracyMeters}) {
+    return _invoke('security', <String, dynamic>{
+      'action': 'update_emergency_location',
+      'eventId': eventId,
+      'status': status,
+      'latitude': latitude,
+      'longitude': longitude,
+      'accuracyMeters': accuracyMeters,
+    });
+  }
+
   Future<LegalNavigatorResult> askLegalNavigator({
     required String query,
     required String jurisdiction,
@@ -173,6 +251,7 @@ class ZenomRepository {
         'Authorization': 'Bearer $accessToken',
         'apikey': anonKey,
         'Accept': 'application/json',
+        if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
       })
       ..fields['case_id'] = caseId
       ..fields['external_processing_consent'] = externalProcessingConsent.toString()
@@ -208,6 +287,7 @@ class ZenomRepository {
         'Authorization': 'Bearer $accessToken',
         'apikey': anonKey,
         'Accept': '*/*',
+        if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
       });
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final payload = _decodeResponse(response.body);

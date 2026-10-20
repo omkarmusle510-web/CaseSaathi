@@ -1,6 +1,7 @@
 import { authenticatedContext, serviceClient } from "../_shared/supabase.ts";
 import { corsHeaders, errorResponse, json } from "../_shared/http.ts";
 import { sha256Hex } from "../_shared/hash.ts";
+import { resolveLlmConfig, type LlmConfig } from "../_shared/llm-config.ts";
 import {
   answerableResearchChunks,
   auditGeneratedClaims,
@@ -98,20 +99,11 @@ const DEFAULT_EMBEDDING_PROVIDER = "nvidia";
 const DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b";
 const DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_NVIDIA_CHAT_MODEL = "deepseek-ai/deepseek-v4-flash";
-const DEFAULT_GROQ_CHAT_MODEL = "openai/gpt-oss-120b";
 
 type EmbeddingConfig = {
   provider: "nvidia" | "gemini";
   model: string;
   dimensions: number;
-  key: string;
-  baseUrl: string;
-};
-
-type LlmConfig = {
-  provider: "nvidia" | "groq";
-  model: string;
   key: string;
   baseUrl: string;
 };
@@ -152,24 +144,7 @@ function embeddingConfig(): EmbeddingConfig {
 }
 
 function llmConfig(): LlmConfig {
-  const provider = (Deno.env.get("ZENOM_LLM_PROVIDER") || "nvidia").trim().toLowerCase();
-  if (provider === "nvidia") {
-    return {
-      provider,
-      model: Deno.env.get("ZENOM_NVIDIA_CHAT_MODEL") || DEFAULT_NVIDIA_CHAT_MODEL,
-      key: requiredSecret("NVIDIA_API_KEY", "NVIDIA answer-generation provider"),
-      baseUrl: (Deno.env.get("ZENOM_NVIDIA_CHAT_BASE_URL") || DEFAULT_NVIDIA_BASE_URL).replace(/\/$/, ""),
-    };
-  }
-  if (provider === "groq") {
-    return {
-      provider,
-      model: Deno.env.get("ZENOM_GROQ_CHAT_MODEL") || DEFAULT_GROQ_CHAT_MODEL,
-      key: requiredSecret("GROQ_API_KEY", "Groq answer-generation provider"),
-      baseUrl: (Deno.env.get("ZENOM_GROQ_BASE_URL") || "https://api.groq.com/openai/v1").replace(/\/$/, ""),
-    };
-  }
-  throw new Error(`Unsupported answer-generation provider '${provider}'.`);
+  return resolveLlmConfig((name) => Deno.env.get(name));
 }
 
 function safeProviderError(provider: string, status: number, payload: unknown): string {
@@ -327,6 +302,7 @@ async function generateAnswer(query: string, context: AnswerChunk[]) {
     model: config.model,
     temperature: 0.1,
     max_tokens: 1200,
+    ...(config.provider === "groq" && config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}),
     messages: [
       { role: "system", content: system },
       { role: "user", content: `Question:\n${query}\n\nRetrieved source passages:\n${sourceContext}` },
