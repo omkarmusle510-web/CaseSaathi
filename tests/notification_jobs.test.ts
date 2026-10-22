@@ -68,6 +68,20 @@ test("notification migrations qualify pgcrypto and preserve account-only links",
   assert.match(forward, /phone_verified_at is not null/);
 });
 
+test("forward migration 0014 makes Trusted Circle optional, supports email invitations, and keeps phone unverified", () => {
+  const forward014 = readFileSync("supabase/migrations/202610230014_optional_trusted_circle_email_invitations.sql", "utf8");
+  const securitySource = readFileSync("supabase/functions/security/index.ts", "utf8");
+  assert.match(forward014, /alter column phone_e164 drop not null/);
+  assert.match(forward014, /create or replace function public\.zenom_validate_app_unlock/);
+  assert.match(forward014, /create or replace function public\.zenom_resolve_discoverable_account/);
+  assert.match(forward014, /create or replace function public\.zenom_accept_trusted_request/);
+  assert.match(forward014, /no_eligible_contacts/);
+  assert.match(forward014, /email_mismatch/);
+  assert.match(securitySource, /setupComplete:\s*Boolean\(profile\)/);
+  assert.match(securitySource, /email_fallback_required/);
+  assert.match(securitySource, /in_app_request_created/);
+});
+
 test("notification service authorization checks unlock state and current recipient links", () => {
   const source = readFileSync("supabase/functions/notifications/index.ts", "utf8");
   assert.match(source, /authorizeNotificationAccess/);

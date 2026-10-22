@@ -512,10 +512,14 @@ class TrustedContact {
     required this.id,
     required this.name,
     required this.relationship,
+    this.email,
     required this.phone,
     required this.status,
+    required this.state,
     required this.phoneVerified,
+    required this.phoneVerificationStatus,
     required this.recipientLinked,
+    required this.recipientMatched,
     this.acceptedAt,
     this.invitation,
   });
@@ -523,10 +527,14 @@ class TrustedContact {
   final String id;
   final String name;
   final String relationship;
+  final String? email;
   final String phone;
   final String status;
+  final String state;
   final bool phoneVerified;
+  final String phoneVerificationStatus;
   final bool recipientLinked;
+  final bool recipientMatched;
   final DateTime? acceptedAt;
   final JsonMap? invitation;
 
@@ -534,10 +542,14 @@ class TrustedContact {
         id: stringValue(json['id']),
         name: stringValue(json['name'], 'Trusted contact'),
         relationship: stringValue(json['relationship']),
+        email: nullableString(json['email']),
         phone: stringValue(json['phone']),
         status: stringValue(json['status'], 'pending'),
+        state: stringValue(json['state'], stringValue(json['status'], 'pending')),
         phoneVerified: json['phoneVerified'] == true,
+        phoneVerificationStatus: stringValue(json['phoneVerificationStatus'], 'not_provided'),
         recipientLinked: json['recipientLinked'] == true,
+        recipientMatched: json['recipientMatched'] == true,
         acceptedAt: dateValue(json['acceptedAt']),
         invitation: json['invitation'] is Map ? mapValue(json['invitation']) : null,
       );

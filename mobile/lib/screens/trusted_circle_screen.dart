@@ -16,6 +16,7 @@ class TrustedCircleScreen extends StatefulWidget {
 
 class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
   final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _relationshipController = TextEditingController();
   final _phoneController = TextEditingController();
   String _invitationUrl = '';
@@ -23,6 +24,7 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _emailController.dispose();
     _relationshipController.dispose();
     _phoneController.dispose();
     super.dispose();
@@ -30,23 +32,27 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
 
   Future<void> _invite() async {
     if (_nameController.text.trim().isEmpty ||
-        _phoneController.text.trim().isEmpty) {
+        (_emailController.text.trim().isEmpty &&
+            _phoneController.text.trim().isEmpty)) {
       widget.controller.setNotice(
-          'Enter a name and an international phone number.',
+          'Enter a display name and an email address (or an international phone number to check for a discoverable account).',
           NoticeType.warning);
       return;
     }
     final result = await widget.controller.inviteTrustedContact(
         name: _nameController.text,
+        email: _emailController.text,
         relationship: _relationshipController.text,
         phone: _phoneController.text);
-    final invitationUrl = stringValue(result?['invitationUrl']);
-    if (invitationUrl.isNotEmpty) {
-      _nameController.clear();
-      _relationshipController.clear();
-      _phoneController.clear();
-      setState(() => _invitationUrl = invitationUrl);
-    }
+    if (result == null) return;
+    final status = stringValue(result['status']);
+    if (status == 'email_fallback_required') return;
+    final invitationUrl = stringValue(result['invitationUrl']);
+    _nameController.clear();
+    _emailController.clear();
+    _relationshipController.clear();
+    _phoneController.clear();
+    setState(() => _invitationUrl = invitationUrl);
   }
 
   Future<void> _revoke(TrustedContact contact) async {
@@ -71,6 +77,18 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
     }
   }
 
+  String _contactStatusText(TrustedContact contact) {
+    if (contact.status == 'revoked' || contact.state == 'revoked') return 'Revoked';
+    if (contact.recipientLinked || contact.state == 'linked') return 'Linked';
+    if (contact.state == 'pending_request' || contact.recipientMatched) return 'Pending in-app request';
+    return 'Invited by email';
+  }
+
+  String _phoneStatusText(TrustedContact contact) {
+    if (contact.phone.isEmpty) return 'No phone stored';
+    return contact.phoneVerified ? '${contact.phone} (verified)' : '${contact.phone} (unverified)';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -81,19 +99,19 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
           children: <Widget>[
-            const Eyebrow('PRIVATE WORKSPACE / SAFETY'),
-            Text('Trusted Circle',
+            const Eyebrow('SETTINGS / SECURITY'),
+            Text('Trusted Circle (Optional)',
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                     fontWeight: FontWeight.w600, letterSpacing: -0.7)),
             const SizedBox(height: 8),
             const Text(
-                'Choose who can receive a narrow emergency check-in. Contacts never receive account, case, incident, timeline, or Evidence Vault access.',
+                'Trusted Circle is optional. When configured, linked Zenom accounts receive event-specific in-app emergency notifications without any access to your account, cases, incidents, timeline, or Evidence Vault.',
                 style: TextStyle(
                     color: ZenomColors.muted, fontSize: 12, height: 1.55)),
             const SizedBox(height: 16),
             ZenomPanel(
               eyebrow: 'CONTACTS',
-              title: 'Accepted contacts',
+              title: 'Trusted Circle contacts',
               trailing: IconButton(
                   onPressed: widget.controller.securityBusy
                       ? null
@@ -101,7 +119,7 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                   icon: const Icon(Icons.refresh, size: 19),
                   tooltip: 'Refresh'),
               child: contacts.isEmpty
-                  ? const Text('No trusted contacts have been invited.',
+                  ? const Text('No trusted contacts added yet. Your workspace works normally without Trusted Circle contacts.',
                       style: TextStyle(color: ZenomColors.muted, fontSize: 11))
                   : Column(
                       children: contacts
@@ -118,14 +136,13 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                                               fontSize: 12,
                                               fontWeight: FontWeight.w700)),
                                       Text(
-                                          '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone}',
+                                          '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship}${contact.email != null ? ' · ${contact.email}' : ''} · ${_phoneStatusText(contact)} · ${_contactStatusText(contact)}',
                                           style: const TextStyle(
                                               color: ZenomColors.muted,
                                               fontSize: 10))
                                     ])),
                                 CapabilityBadge(
-                                    contact.status == 'accepted' &&
-                                            contact.phoneVerified
+                                    contact.recipientLinked
                                         ? 'ready'
                                         : contact.status == 'revoked'
                                             ? 'disabled'
@@ -145,55 +162,61 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
             ),
             const SizedBox(height: 14),
             ZenomPanel(
-              eyebrow: 'INVITATION',
-              title: 'Add a trusted contact',
+              eyebrow: 'ADD CONTACT',
+              title: 'Add a Trusted Circle contact',
               child: Column(children: <Widget>[
                 const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                         'Create a private invitation link and ask the contact to authenticate their own Zenom account. No external message is sent.',
+                        'Existing discoverable Zenom accounts receive a pending in-app request. Unregistered emails receive an invitation email when server email delivery is configured.',
                         style: TextStyle(
                             color: ZenomColors.muted,
                             fontSize: 11,
                             height: 1.5))),
                 const SizedBox(height: 14),
                 FieldLabel(
-                    label: 'Name',
+                    label: 'Display name',
                     child: TextField(controller: _nameController)),
                 FieldLabel(
-                    label: 'Relationship (optional)',
-                    child: TextField(controller: _relationshipController)),
+                    label: 'Email address',
+                    hint: 'Primary identity and invitation channel.',
+                    child: TextField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress)),
                 FieldLabel(
-                    label: 'Phone number',
+                    label: 'Phone number (optional, saved as unverified)',
                     hint:
-                        'Use international format, for example +919876543210.',
+                        'International format (e.g. +919876543210). Stored as unverified contact info; no OTP or SMS is sent.',
                     child: TextField(
                         controller: _phoneController,
                         keyboardType: TextInputType.phone)),
+                FieldLabel(
+                    label: 'Relationship (optional)',
+                    child: TextField(controller: _relationshipController)),
                 Align(
                     alignment: Alignment.centerLeft,
                     child: ElevatedButton(
                         onPressed:
                             widget.controller.securityBusy ? null : _invite,
                         child: Text(widget.controller.securityBusy
-                             ? 'Creating…'
-                             : 'Create invitation'))),
+                            ? 'Saving…'
+                            : 'Send request or invitation'))),
                 if (_invitationUrl.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 12),
-                  const Align(alignment: Alignment.centerLeft, child: Text('Private invitation link', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
+                  const Align(alignment: Alignment.centerLeft, child: Text('Expiring invitation link', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
                   SelectableText(_invitationUrl, style: const TextStyle(color: ZenomColors.muted, fontSize: 10)),
-                  const Text('Share this link directly. It does not verify a phone number or grant workspace access.', style: TextStyle(color: ZenomColors.muted, fontSize: 10)),
+                  const Text('Only the invited email address can accept this link. It does not verify a phone number or grant workspace access.', style: TextStyle(color: ZenomColors.muted, fontSize: 10)),
                 ],
               ]),
             ),
             const SizedBox(height: 14),
-             const ZenomPanel(
-               eyebrow: 'IN-APP DELIVERY',
-               title: 'Emergency alerts stay inside Zenom',
-               child: Text(
-                   'No SMS, WhatsApp, email, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.',
-                   style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
-             ),
+            const ZenomPanel(
+              eyebrow: 'IN-APP DELIVERY',
+              title: 'Emergency alerts stay inside Zenom',
+              child: Text(
+                  'No SMS, WhatsApp, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.',
+                  style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+            ),
             const SizedBox(height: 14),
             ZenomPanel(
               eyebrow: 'LOCATION CONSENT',

@@ -150,8 +150,8 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                     children: <Widget>[
                       const ZenomLogo(),
                       const SizedBox(height: 42),
-                      const Eyebrow('PRIVATE WORKSPACE / REQUIRED SETUP'),
-                      Text('Set up your safety boundary.',
+                      const Eyebrow('PRIVATE WORKSPACE / APP LOCK SETUP'),
+                      Text('Configure your six-digit app PIN.',
                           style: Theme.of(context)
                               .textTheme
                               .headlineMedium
@@ -160,7 +160,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                                   letterSpacing: -0.8)),
                       const SizedBox(height: 10),
                       const Text(
-                           'Before private records can load, create a six-digit app PIN and link at least one Trusted Circle member to their own authenticated Zenom account.',
+                           'Create your six-digit app PIN to protect your private workspace. Trusted Circle contacts are optional and can be managed later in Settings → Security → Trusted Circle.',
                           style: TextStyle(
                               color: ZenomColors.muted,
                               fontSize: 13,

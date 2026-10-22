@@ -204,14 +204,30 @@ not change stored vectors or retrieval. Configure these values with
 
 ### Trusted Circle and app lock
 
-After authentication, Zenom requires a six-digit server-verified app PIN and at
-least one Trusted Circle invitation accepted by the recipient's own authenticated
-Zenom account before it loads private workspace records. Three consecutive failed
-PIN attempts create one short-lived emergency event for that lockout episode.
-Eligible linked recipients receive a persistent in-app notification only; no SMS,
-WhatsApp, email, or push delivery is attempted. Location is requested only at an
-emergency moment when the user has opted in; this app does not provide continuous
-tracking or operating-system-level device protection.
+After passwordless email authentication, Zenom requires the owner's six-digit
+server-verified app PIN before loading private workspace records. Trusted Circle
+is optional and managed under Settings → Security → Trusted Circle: a user who
+does not configure Trusted Circle can still lock, unlock, and use the private
+workspace after configuring and verifying their app PIN.
+
+When adding a Trusted Circle contact (display name, email address, optional
+unverified international phone number, and optional relationship label):
+- If the intended email or discoverable phone matches an eligible registered
+  Zenom account, Zenom creates a pending in-app Trusted Circle request that the
+  recipient must explicitly accept while signed in to their own account.
+- If an email address has no matching registered Zenom account, Zenom sends an
+  invitation email with a hashed, expiring token when server-side email delivery
+  (`ZENOM_EMAIL_FROM` + `ZENOM_EMAIL_API_KEY` or `ZENOM_ENABLE_SUPABASE_AUTH_INVITE=true`)
+  and an allowed redirect URL (`ZENOM_TRUSTED_CIRCLE_INVITE_URL` or `ZENOM_WEB_ORIGIN`)
+  are configured.
+- Phone numbers are stored as unverified contact information (`phone_verified_at`
+  remains `null`) for future SMS/WhatsApp verification phases and never prove
+  account ownership.
+
+Three consecutive failed PIN attempts or a manual emergency trigger create one
+short-lived emergency event for that lockout episode. If no linked Trusted
+Circle recipient exists, the event is recorded with `alert_status = 'no_eligible_contacts'`
+without claiming any recipient was notified.
 
 After a successful PIN verification, the security function issues a short-lived
 unlock token held only in client memory. The shared authenticated Edge Function

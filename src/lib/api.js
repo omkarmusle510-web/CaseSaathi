@@ -148,17 +148,29 @@ export async function getSecurityStatus() {
   return invokeEdgeFunction("security", { action: "status" });
 }
 
-export async function setupAppPin({ pin, confirmation, locationConsent = false }) {
-  return invokeEdgeFunction("security", {
+export async function setupAppPin({ pin, confirmation, locationConsent = false, discoverableByEmail = true }) {
+  const result = await invokeEdgeFunction("security", {
     action: "setup_pin",
     pin,
     confirmation,
     locationConsent,
+    discoverableByEmail,
   });
+  if (result?.appUnlockToken) setAppUnlockToken(result.appUnlockToken);
+  return result;
 }
 
 export async function setLocationConsent(enabled) {
   return invokeEdgeFunction("security", { action: "set_location_consent", enabled });
+}
+
+export async function setTrustedDiscoveryPreferences({ discoverableByEmail, discoverableByPhone, discoveryPhone }) {
+  return invokeEdgeFunction("security", {
+    action: "set_discovery_preferences",
+    ...(discoverableByEmail === undefined ? {} : { discoverableByEmail }),
+    ...(discoverableByPhone === undefined ? {} : { discoverableByPhone }),
+    ...(discoveryPhone === undefined ? {} : { discoveryPhone }),
+  });
 }
 
 export async function verifyAppPin(pin) {
@@ -179,17 +191,26 @@ export async function triggerEmergency(idempotencyKey) {
   return invokeEdgeFunction("security", { action: "trigger_emergency", idempotencyKey });
 }
 
-export async function inviteTrustedContact({ name, relationship = "", phone }) {
+export async function inviteTrustedContact({ name, email = "", phone = "", relationship = "" }) {
   return invokeEdgeFunction("security", {
     action: "invite_contact",
     name,
-    relationship,
+    email,
     phone,
+    relationship,
   });
 }
 
 export async function revokeTrustedContact(contactId) {
   return invokeEdgeFunction("security", { action: "revoke_contact", contactId });
+}
+
+export async function acceptTrustedRequest(contactId) {
+  return invokeEdgeFunction("security", { action: "accept_request", contactId });
+}
+
+export async function declineTrustedRequest(contactId) {
+  return invokeEdgeFunction("security", { action: "decline_request", contactId });
 }
 
 export async function askTrustedCircleSupport({ message, contactIds = [], confirmed = false }) {

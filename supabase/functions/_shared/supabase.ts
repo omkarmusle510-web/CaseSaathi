@@ -4,7 +4,13 @@ import { DatabaseDriveAuth, SupabaseDriveCredentialStore } from "./drive-auth.ts
 import { OAuthError, type AdministratorAuthorizer, type GoogleDriveProvider } from "./oauth.ts";
 import { sha256Hex } from "./hash.ts";
 
-export type AuthenticatedContext = { userId: string; client: SupabaseClient; appUnlockToken: string };
+export type AuthenticatedContext = {
+  userId: string;
+  userEmail: string | null;
+  emailVerified: boolean;
+  client: SupabaseClient;
+  appUnlockToken: string;
+};
 
 export async function authenticatedContext(request: Request, options: { requireAppUnlock?: boolean } = {}): Promise<AuthenticatedContext> {
   const authorization = request.headers.get("Authorization") || "";
@@ -23,7 +29,13 @@ export async function authenticatedContext(request: Request, options: { requireA
     const validation = await client.rpc("zenom_validate_app_unlock", { p_token_hash: tokenHash });
     if (validation.error || validation.data !== true) throw new Error("App lock verification is required.");
   }
-  return { userId: data.user.id, client, appUnlockToken };
+  const userEmail = typeof data.user.email === "string" && data.user.email.trim()
+    ? data.user.email.trim().toLowerCase()
+    : null;
+  const emailVerified = Boolean(
+    data.user.email_confirmed_at || (data.user as unknown as Record<string, unknown>).confirmed_at,
+  );
+  return { userId: data.user.id, userEmail, emailVerified, client, appUnlockToken };
 }
 
 function resolveServiceRoleKey(): string | undefined {
@@ -48,9 +60,8 @@ export function serviceClient(): SupabaseClient {
     throw new OAuthError("Server-side Supabase configuration is incomplete.", "SERVICE_KEY_NOT_CONFIGURED", 503);
   }
   const options: Parameters<typeof createClient>[2] = { auth: { persistSession: false, autoRefreshToken: false } };
-  // New sb_secret_ keys are opaque API keys, not JWTs: they must travel only in
-  // the `apikey` header. supabase-js also copies the key into `Authorization: Bearer`,
-  // so strip that header before the request leaves the function.
+  // Opaque sb_secret_ keys are API keys, not JWTs. Keep them in apikey and
+  // remove the Bearer copy that supabase-js would otherwise attach.
   if (serviceRoleKey.startsWith("sb_secret_")) {
     options.global = {
       headers: { apikey: serviceRoleKey },

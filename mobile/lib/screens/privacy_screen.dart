@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../session_controller.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'app_shell.dart';
 
 class PrivacyScreen extends StatefulWidget {
   const PrivacyScreen(
@@ -74,6 +75,14 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
                     trailing: CapabilityBadge(
                         session == null ? 'authorization_required' : 'ready',
                         compact: true)),
+                _SettingRow(
+                    title: 'Trusted Circle (Optional)',
+                    detail:
+                        'Trusted Circle is optional. Manage email invitations, pending in-app requests, and linked contacts for event-specific emergency notifications without granting workspace access.',
+                    trailing: OutlinedButton(
+                        onPressed: () => AppShellScope.of(context)
+                            .navigate(AppSection.trustedCircle),
+                        child: const Text('Manage'))),
                 _SettingRow(
                     title: 'Workspace pause',
                     detail:

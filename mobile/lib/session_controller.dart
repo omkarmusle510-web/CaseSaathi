@@ -215,8 +215,8 @@ class ZenomController extends ChangeNotifier {
       unlocked = false;
       setNotice(
           effectiveLocationConsent == locationConsent
-              ? 'The app PIN was saved. Invite and verify at least one trusted contact before opening the workspace.'
-              : 'The app PIN was saved without location permission. You can enable it later from an explicit consent action.',
+              ? 'The app PIN was saved. Enter your PIN to unlock your workspace; Trusted Circle can be managed anytime in Settings → Security.'
+              : 'The app PIN was saved without location permission. You can enable it later from Settings → Security.',
           effectiveLocationConsent == locationConsent
               ? NoticeType.success
               : NoticeType.warning);
@@ -231,26 +231,38 @@ class ZenomController extends ChangeNotifier {
     }
   }
 
-  Future<JsonMap?> inviteTrustedContact(
-      {required String name,
-      required String relationship,
-      required String phone}) async {
+  Future<JsonMap?> inviteTrustedContact({
+    required String name,
+    String email = '',
+    required String relationship,
+    String phone = '',
+  }) async {
     securityBusy = true;
     notice = null;
     notifyListeners();
     try {
       final result = await repository.inviteTrustedContact(
           name: name.trim(),
+          email: email.trim(),
           relationship: relationship.trim(),
           phone: phone.trim());
       await refreshSecurity();
+      final resultStatus = stringValue(result['status']);
       final delivery = mapValue(result['delivery']);
-      final status = stringValue(delivery['status']);
+      final deliveryStatus = stringValue(delivery['status']);
+      final message = stringValue(
+        result['message'],
+        resultStatus == 'in_app_request_created'
+            ? 'Pending in-app Trusted Circle request created. The recipient must sign in and accept.'
+            : deliveryStatus == 'sent'
+                ? 'Trusted Circle invitation email sent.'
+                : 'Invitation recorded. Configure email delivery or share the private link directly.',
+      );
       setNotice(
-        status == 'sent'
-            ? 'Invitation sent. The workspace opens after the contact accepts and verifies their phone.'
-             : 'The invitation was recorded. Share the private link directly; no external delivery is attempted.',
-        status == 'sent' ? NoticeType.success : NoticeType.warning,
+        message,
+        resultStatus == 'in_app_request_created' || deliveryStatus == 'sent'
+            ? NoticeType.success
+            : NoticeType.warning,
       );
       return result;
     } catch (error) {
@@ -269,7 +281,6 @@ class ZenomController extends ChangeNotifier {
     notifyListeners();
     try {
       securityStatus = await repository.revokeTrustedContact(contactId);
-      if (securityStatus?.setupComplete != true) lock();
       setNotice('The trusted contact was revoked.', NoticeType.success);
     } catch (error) {
       setNotice(_message(error, 'The trusted contact could not be revoked.'),
