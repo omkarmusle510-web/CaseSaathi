@@ -26,10 +26,27 @@ export async function authenticatedContext(request: Request, options: { requireA
   return { userId: data.user.id, client, appUnlockToken };
 }
 
+function resolveServiceRoleKey(): string | undefined {
+  const legacyKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+  if (legacyKey) return legacyKey;
+
+  const rawSecretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (!rawSecretKeys) return undefined;
+  try {
+    const keys = JSON.parse(rawSecretKeys) as Record<string, unknown>;
+    const defaultKey = keys?.default;
+    return typeof defaultKey === "string" && defaultKey.trim() ? defaultKey.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function serviceClient(): SupabaseClient {
   const url = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!url || !serviceRoleKey) throw new OAuthError("Google Drive OAuth backend is pending server-side configuration.", "OAUTH_CONFIGURATION_PENDING", 503);
+  const serviceRoleKey = resolveServiceRoleKey();
+  if (!url || !serviceRoleKey) {
+    throw new OAuthError("Server-side Supabase configuration is incomplete.", "SERVICE_KEY_NOT_CONFIGURED", 503);
+  }
   return createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
