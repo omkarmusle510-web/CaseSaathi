@@ -54,3 +54,25 @@ test("notification migration is recipient-scoped and contains no external delive
   assert.match(migration, /zenom_link_trusted_invitation/);
   assert.doesNotMatch(migration, /TWILIO|sendSms|whatsapp_enabled|notification_callback_events/i);
 });
+
+test("notification migrations qualify pgcrypto and preserve account-only links", () => {
+  const migration = readFileSync("supabase/migrations/202610210012_notification_channels.sql", "utf8");
+  const forward = readFileSync("supabase/migrations/202610220013_trusted_circle_forward_fixes.sql", "utf8");
+  assert.match(migration, /extensions\.gen_random_bytes\(/);
+  assert.match(migration, /extensions\.digest\(/);
+  assert.doesNotMatch(migration, /(?:^|[^.])gen_random_bytes\s*\(/m);
+  assert.doesNotMatch(migration, /(?:^|[^.])digest\s*\(/m);
+  assert.match(forward, /create or replace function public\.zenom_record_app_pin_attempt/);
+  assert.match(forward, /extensions\.gen_random_bytes\(/);
+  assert.match(forward, /recipient_user_id is not null and linked_at is not null/);
+  assert.match(forward, /phone_verified_at is not null/);
+});
+
+test("notification service authorization checks unlock state and current recipient links", () => {
+  const source = readFileSync("supabase/functions/notifications/index.ts", "utf8");
+  assert.match(source, /authorizeNotificationAccess/);
+  assert.match(source, /zenom_validate_app_unlock/);
+  assert.match(source, /recipientOwnerIds/);
+  assert.match(source, /status", "accepted"/);
+  assert.match(source, /linked_at/);
+});

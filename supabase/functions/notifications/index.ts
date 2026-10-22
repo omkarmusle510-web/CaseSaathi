@@ -1,8 +1,51 @@
-import { authenticatedContext, serviceClient } from "../_shared/supabase.ts";
+import { authenticatedContext, serviceClient, type AuthenticatedContext } from "../_shared/supabase.ts";
 import { corsHeaders, errorResponse, json } from "../_shared/http.ts";
+import { sha256Hex } from "../_shared/hash.ts";
 
 type Body = Record<string, unknown>;
 type Database = ReturnType<typeof serviceClient>;
+type NotificationAccess = {
+  userId: string;
+  ownerScope: boolean;
+  recipientOwnerIds: string[];
+};
+
+const NOTIFICATION_FIELDS = "id,owner_id,recipient_id,event_id,notification_type,title,body,created_at,read_at,acknowledged_at,reference_code,trigger_type,location_status,latitude,longitude,accuracy_meters,location_captured_at,location_stale";
+
+async function authorizeNotificationAccess(context: AuthenticatedContext, db: Database): Promise<NotificationAccess> {
+  const [profileResult, linksResult] = await Promise.all([
+    db.from("zenom_security_profiles").select("owner_id").eq("owner_id", context.userId).maybeSingle(),
+    db.from("trusted_contacts").select("owner_id").eq("recipient_user_id", context.userId).eq("status", "accepted").not("linked_at", "is", null),
+  ]);
+  if (profileResult.error || linksResult.error) throw new Error("Notification authorization could not be verified.");
+
+  const ownerScope = Boolean(profileResult.data?.owner_id);
+  if (ownerScope) {
+    if (!context.appUnlockToken) throw new Error("App lock verification is required.");
+    const tokenHash = await sha256Hex(new TextEncoder().encode(context.appUnlockToken));
+    const validation = await context.client.rpc("zenom_validate_app_unlock", { p_token_hash: tokenHash });
+    if (validation.error || validation.data !== true) throw new Error("App lock verification is required.");
+  }
+
+  const recipientOwnerIds = (Array.isArray(linksResult.data) ? linksResult.data : [])
+    .map((row) => (row as Record<string, unknown>).owner_id)
+    .filter((ownerId): ownerId is string => typeof ownerId === "string" && ownerId.length > 0);
+  if (!ownerScope && !recipientOwnerIds.length) throw new Error("A linked Trusted Circle account is required.");
+  return { userId: context.userId, ownerScope, recipientOwnerIds };
+}
+
+function isAuthorizedNotificationRow(access: NotificationAccess, row: Record<string, unknown>): boolean {
+  const ownerId = typeof row.owner_id === "string" ? row.owner_id : "";
+  const recipientId = typeof row.recipient_id === "string" ? row.recipient_id : "";
+  return (access.ownerScope && ownerId === access.userId)
+    || (recipientId === access.userId && access.recipientOwnerIds.includes(ownerId));
+}
+
+function scopedNotificationQuery(query: any, access: NotificationAccess, row: Record<string, unknown>) {
+  const ownerId = String(row.owner_id || "");
+  if (access.ownerScope && ownerId === access.userId) return query.eq("owner_id", access.userId);
+  return query.eq("owner_id", ownerId).eq("recipient_id", access.userId);
+}
 
 function stringValue(body: Body, field: string, maxLength = 2000): string {
   const value = body[field];
@@ -50,38 +93,58 @@ function safeNotification(row: Record<string, unknown>) {
   };
 }
 
-function userScope(query: any, userId: string) {
-  return query.or(`owner_id.eq.${userId},recipient_id.eq.${userId}`);
-}
-
-async function inboxList(db: Database, userId: string, body: Body) {
-  const limit = limitValue(body.limit);
-  const cursor = parseCursor(body.cursor);
-  let query = userScope(db.from("notification_inbox")
-    .select("id,event_id,notification_type,title,body,created_at,read_at,acknowledged_at,reference_code,trigger_type,location_status,latitude,longitude,accuracy_meters,location_captured_at,location_stale")
+function historyQuery(db: Database, access: NotificationAccess, role: "owner" | "recipient", limit: number, cursor: { createdAt: string; id: string } | null) {
+  let query = db.from("notification_inbox")
+    .select(NOTIFICATION_FIELDS)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
-    .limit(limit + 1), userId);
-  // Keep the recipient scope as the only OR predicate. Timestamp keyset
-  // pagination is sufficient for this safe history view; the secondary ID
-  // ordering only resolves ties within a page.
+    .limit(limit + 1);
+  if (role === "owner") query = query.eq("owner_id", access.userId);
+  else query = query.eq("recipient_id", access.userId).in("owner_id", access.recipientOwnerIds);
   if (cursor) query = query.lt("created_at", cursor.createdAt);
-  const [rowsResult, unreadResult] = await Promise.all([
-    query,
-    userScope(db.from("notification_inbox").select("id", { count: "exact", head: true }).is("read_at", null), userId),
+  return query;
+}
+
+function unreadQuery(db: Database, access: NotificationAccess, role: "owner" | "recipient") {
+  let query = db.from("notification_inbox").select("id", { count: "exact", head: true }).is("read_at", null);
+  if (role === "owner") query = query.eq("owner_id", access.userId);
+  else query = query.eq("recipient_id", access.userId).in("owner_id", access.recipientOwnerIds);
+  return query;
+}
+
+async function inboxList(db: Database, access: NotificationAccess, body: Body) {
+  const limit = limitValue(body.limit);
+  const cursor = parseCursor(body.cursor);
+  const emptyResult = Promise.resolve({ data: [], count: 0, error: null });
+  const [ownerRowsResult, recipientRowsResult, ownerUnreadResult, recipientUnreadResult] = await Promise.all([
+    access.ownerScope ? historyQuery(db, access, "owner", limit, cursor) : emptyResult,
+    access.recipientOwnerIds.length ? historyQuery(db, access, "recipient", limit, cursor) : emptyResult,
+    access.ownerScope ? unreadQuery(db, access, "owner") : emptyResult,
+    access.recipientOwnerIds.length ? unreadQuery(db, access, "recipient") : emptyResult,
   ]);
-  if (rowsResult.error || unreadResult.error) throw new Error("Notifications could not be loaded.");
-  const rows = (Array.isArray(rowsResult.data) ? rowsResult.data : []) as Array<Record<string, unknown>>;
+  if (ownerRowsResult.error || recipientRowsResult.error || ownerUnreadResult.error || recipientUnreadResult.error) {
+    throw new Error("Notifications could not be loaded.");
+  }
+  const rows = [
+    ...(Array.isArray(ownerRowsResult.data) ? ownerRowsResult.data : []),
+    ...(Array.isArray(recipientRowsResult.data) ? recipientRowsResult.data : []),
+  ] as Array<Record<string, unknown>>;
+  rows.sort((left, right) => {
+    const leftTime = Date.parse(String(left.created_at || ""));
+    const rightTime = Date.parse(String(right.created_at || ""));
+    if (leftTime !== rightTime) return rightTime - leftTime;
+    return String(right.id || "").localeCompare(String(left.id || ""));
+  });
   const visible = rows.slice(0, limit);
   const last = visible[visible.length - 1];
   return {
     notifications: visible.map(safeNotification),
-    unreadCount: unreadResult.count || 0,
+    unreadCount: (ownerUnreadResult.count || 0) + (recipientUnreadResult.count || 0),
     nextCursor: rows.length > limit && last ? { createdAt: String(last.created_at), id: String(last.id) } : null,
   };
 }
 
-async function inboxUpdate(db: Database, userId: string, body: Body) {
+async function inboxUpdate(db: Database, access: NotificationAccess, body: Body) {
   const notificationId = stringValue(body, "notificationId", 80);
   const update: Record<string, unknown> = {};
   if (body.read !== undefined) {
@@ -90,25 +153,35 @@ async function inboxUpdate(db: Database, userId: string, body: Body) {
   }
   if (body.acknowledged !== undefined && typeof body.acknowledged !== "boolean") throw new Error("acknowledged must be boolean.");
   if (body.acknowledged === true) update.acknowledged_at = new Date().toISOString();
-  let existingQuery = userScope(db.from("notification_inbox").select("id,event_id,notification_type,title,body,created_at,read_at,acknowledged_at,reference_code,trigger_type,location_status,latitude,longitude,accuracy_meters,location_captured_at,location_stale").eq("id", notificationId), userId);
-  const existing = await existingQuery.maybeSingle();
+  const existing = await db.from("notification_inbox").select(NOTIFICATION_FIELDS).eq("id", notificationId).maybeSingle();
   if (existing.error || !existing.data) throw new Error("Notification was not found.");
+  const existingRow = existing.data as Record<string, unknown>;
+  if (!isAuthorizedNotificationRow(access, existingRow)) throw new Error("Notification was not found.");
   if (Object.keys(update).length) {
-    const changed = await userScope(db.from("notification_inbox").update(update).eq("id", notificationId), userId).select("id,event_id,notification_type,title,body,created_at,read_at,acknowledged_at,reference_code,trigger_type,location_status,latitude,longitude,accuracy_meters,location_captured_at,location_stale").single();
+    const changed = await scopedNotificationQuery(db.from("notification_inbox").update(update).eq("id", notificationId), access, existingRow).select(NOTIFICATION_FIELDS).single();
     if (changed.error || !changed.data) throw new Error("Notification could not be updated.");
     if (Object.prototype.hasOwnProperty.call(update, "read_at")) {
-      await db.from("notification_jobs").update({ status: update.read_at ? "read" : "created", updated_at: new Date().toISOString() }).eq("notification_id", notificationId);
+      await db.from("notification_jobs")
+        .update({ status: update.read_at ? "read" : "created", updated_at: new Date().toISOString() })
+        .eq("notification_id", notificationId)
+        .eq("owner_id", String(existingRow.owner_id))
+        .eq("recipient_id", String(existingRow.recipient_id));
     }
     return { notification: safeNotification(changed.data as Record<string, unknown>) };
   }
-  return { notification: safeNotification(existing.data as Record<string, unknown>) };
+  return { notification: safeNotification(existingRow) };
 }
 
-async function deliveryList(db: Database, userId: string, body: Body) {
+async function deliveryList(db: Database, access: NotificationAccess, body: Body) {
   const notificationId = stringValue(body, "notificationId", 80);
-  const notification = await userScope(db.from("notification_inbox").select("id").eq("id", notificationId), userId).maybeSingle();
-  if (notification.error || !notification.data) throw new Error("Notification was not found.");
-  const jobs = await userScope(db.from("notification_jobs").select("id,status,created_at,updated_at").eq("notification_id", notificationId), userId);
+  const notification = await db.from("notification_inbox").select("id,owner_id,recipient_id").eq("id", notificationId).maybeSingle();
+  if (notification.error || !notification.data || !isAuthorizedNotificationRow(access, notification.data as Record<string, unknown>)) throw new Error("Notification was not found.");
+  const notificationRow = notification.data as Record<string, unknown>;
+  const jobs = await db.from("notification_jobs")
+    .select("id,status,created_at,updated_at")
+    .eq("notification_id", notificationId)
+    .eq("owner_id", String(notificationRow.owner_id))
+    .eq("recipient_id", String(notificationRow.recipient_id));
   if (jobs.error) throw new Error("Notification state could not be loaded.");
   return {
     deliveries: (Array.isArray(jobs.data) ? jobs.data : []).map((row) => ({
@@ -141,14 +214,21 @@ export async function handleNotificationRequest(request: Request): Promise<Respo
   try {
     if (request.method !== "POST") return json({ error: "POST required." }, 405);
     const body = await request.json() as Body;
-    // Recipient linking is account-authenticated. Inbox content is generic and
-    // recipient-scoped by the explicit owner/recipient filters above.
-    const { userId } = await authenticatedContext(request, { requireAppUnlock: false });
+    const context = await authenticatedContext(request, { requireAppUnlock: false });
     const db = serviceClient();
     switch (body.action) {
-      case "inbox_list": return json(await inboxList(db, userId, body));
-      case "inbox_update": return json(await inboxUpdate(db, userId, body));
-      case "delivery_list": return json(await deliveryList(db, userId, body));
+      case "inbox_list": {
+        const access = await authorizeNotificationAccess(context, db);
+        return json(await inboxList(db, access, body));
+      }
+      case "inbox_update": {
+        const access = await authorizeNotificationAccess(context, db);
+        return json(await inboxUpdate(db, access, body));
+      }
+      case "delivery_list": {
+        const access = await authorizeNotificationAccess(context, db);
+        return json(await deliveryList(db, access, body));
+      }
       case "preferences_get":
       case "preferences_update": return json(inAppPreferences());
       default: throw new Error("Notification action is not supported in in-app-only mode.");

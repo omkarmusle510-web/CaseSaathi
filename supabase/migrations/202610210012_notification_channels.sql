@@ -4,7 +4,38 @@
 -- callback, or external-delivery state.  An emergency event creates durable
 -- recipient inbox rows inside the same database transaction.
 
-create extension if not exists pgcrypto;
+-- Supabase installs pgcrypto in the extensions schema. Normalize a
+-- fresh/local database that may have run migration 011 before the managed
+-- extension was preinstalled, then use explicit schema qualification below.
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+do $$
+declare
+  installed_schema text;
+begin
+  select n.nspname
+    into installed_schema
+    from pg_extension e
+    join pg_namespace n on n.oid = e.extnamespace
+   where e.extname = 'pgcrypto';
+
+  if installed_schema is null then
+    execute 'create extension pgcrypto with schema extensions';
+  elsif installed_schema <> 'extensions' then
+    execute 'alter extension pgcrypto set schema extensions';
+  end if;
+
+  select n.nspname
+    into installed_schema
+    from pg_extension e
+    join pg_namespace n on n.oid = e.extnamespace
+   where e.extname = 'pgcrypto';
+  if installed_schema <> 'extensions' then
+    raise exception 'pgcrypto is installed in unexpected schema %', installed_schema;
+  end if;
+end;
+$$;
 
 alter table public.trusted_contacts
   add column if not exists recipient_user_id uuid references auth.users(id) on delete set null,
@@ -23,7 +54,24 @@ alter table public.emergency_events
   check (trigger_type in ('pin_lockout', 'manual_emergency'));
 
 alter table public.emergency_events
-  alter column notification_reference set default upper(substr(encode(gen_random_bytes(8), 'hex'), 1, 10));
+  alter column notification_reference set default upper(substr(encode(extensions.gen_random_bytes(8), 'hex'), 1, 10));
+
+alter table public.trusted_contacts
+  drop constraint if exists trusted_contacts_status_check;
+alter table public.trusted_contacts
+  drop constraint if exists trusted_contacts_accepted_access_check;
+alter table public.trusted_contacts
+  add constraint trusted_contacts_accepted_access_check
+  check (
+    status <> 'accepted'
+    or (
+      accepted_at is not null
+      and (
+        phone_verified_at is not null
+        or (recipient_user_id is not null and linked_at is not null)
+      )
+    )
+  );
 
 create unique index if not exists trusted_contacts_recipient_link_idx
   on public.trusted_contacts(id)
@@ -101,7 +149,8 @@ create policy notification_inbox_owner_select
         select 1 from public.trusted_contacts c
         where c.owner_id = notification_inbox.owner_id
           and c.recipient_user_id = auth.uid()
-          and c.status = 'accepted'
+           and c.status = 'accepted'
+           and c.linked_at is not null
       )
     )
   );
@@ -110,7 +159,19 @@ drop policy if exists notification_jobs_owner_select on public.notification_jobs
 create policy notification_jobs_owner_select
   on public.notification_jobs
   for select to authenticated
-  using (owner_id = auth.uid() or recipient_id = auth.uid());
+  using (
+    owner_id = auth.uid()
+    or (
+      recipient_id = auth.uid()
+      and exists (
+        select 1 from public.trusted_contacts c
+        where c.owner_id = notification_jobs.owner_id
+          and c.recipient_user_id = auth.uid()
+          and c.status = 'accepted'
+          and c.linked_at is not null
+      )
+    )
+  );
 
 revoke all on table public.notification_inbox from anon, authenticated;
 revoke all on table public.notification_jobs from anon, authenticated;
@@ -128,7 +189,7 @@ declare
   notification_id uuid;
   reference_code text;
 begin
-  reference_code := coalesce(nullif(new.notification_reference, ''), upper(substr(encode(gen_random_bytes(8), 'hex'), 1, 10)));
+  reference_code := coalesce(nullif(new.notification_reference, ''), upper(substr(encode(extensions.gen_random_bytes(8), 'hex'), 1, 10)));
   if new.notification_reference is null then
     update public.emergency_events
        set notification_reference = reference_code
@@ -275,7 +336,7 @@ begin
   insert into public.emergency_events (
     owner_id, lock_episode_id, reference_code_hash, trigger_type, idempotency_key
   ) values (
-    p_owner_id, episode_id, encode(digest(upper(substr(encode(gen_random_bytes(8), 'hex'), 1, 10)), 'sha256'), 'hex'), 'manual_emergency', p_idempotency_key
+    p_owner_id, episode_id, encode(extensions.digest(upper(substr(encode(extensions.gen_random_bytes(8), 'hex'), 1, 10)), 'sha256'), 'hex'), 'manual_emergency', p_idempotency_key
   ) returning id into event_id;
 
   update public.zenom_security_profiles
