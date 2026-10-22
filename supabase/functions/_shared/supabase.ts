@@ -47,7 +47,22 @@ export function serviceClient(): SupabaseClient {
   if (!url || !serviceRoleKey) {
     throw new OAuthError("Server-side Supabase configuration is incomplete.", "SERVICE_KEY_NOT_CONFIGURED", 503);
   }
-  return createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const options: Parameters<typeof createClient>[2] = { auth: { persistSession: false, autoRefreshToken: false } };
+  // New sb_secret_ keys are opaque API keys, not JWTs: they must travel only in
+  // the `apikey` header. supabase-js also copies the key into `Authorization: Bearer`,
+  // so strip that header before the request leaves the function.
+  if (serviceRoleKey.startsWith("sb_secret_")) {
+    options.global = {
+      headers: { apikey: serviceRoleKey },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (headers.get("Authorization") === `Bearer ${serviceRoleKey}`) headers.delete("Authorization");
+        headers.set("apikey", serviceRoleKey);
+        return fetch(input, { ...init, headers });
+      },
+    };
+  }
+  return createClient(url, serviceRoleKey, options);
 }
 
 export function googleDriveAdministrator(client: SupabaseClient): AdministratorAuthorizer {

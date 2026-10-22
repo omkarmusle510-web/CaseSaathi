@@ -64,6 +64,13 @@ function booleanValue(body: Body, field: string, fallback = false): boolean {
   return value === undefined ? fallback : value === true;
 }
 
+// PostgREST error codes/messages describe schema or permission problems, never
+// credentials. Log them and expose only the short code to the caller.
+function dbFailure(message: string, error: { code?: string; message?: string }): Error {
+  console.error("security database error", error.code ?? "unknown", error.message ?? "");
+  return new Error(error.code ? `${message} (database code ${error.code})` : message);
+}
+
 function contactProjection(contact: ContactRow, invitation?: Record<string, unknown> | null) {
   return {
     id: contact.id,
@@ -92,7 +99,7 @@ async function loadProfile(db: Database, ownerId: string): Promise<SecurityProfi
     .select("owner_id,pin_salt,pin_hash,pin_iterations,consecutive_failures,lockout_until,location_consent")
     .eq("owner_id", ownerId)
     .maybeSingle();
-  if (result.error) throw new Error("Security configuration could not be checked.");
+  if (result.error) throw dbFailure("Security configuration could not be checked.", result.error);
   return result.data as SecurityProfile | null;
 }
 
@@ -102,7 +109,7 @@ async function loadContacts(db: Database, ownerId: string): Promise<ContactRow[]
     .select("id,owner_id,name,relationship,phone_e164,status,phone_verified_at,accepted_at,revoked_at,recipient_user_id,linked_at,created_at")
     .eq("owner_id", ownerId)
     .order("created_at", { ascending: false });
-  if (result.error) throw new Error("Trusted Circle contacts could not be loaded.");
+  if (result.error) throw dbFailure("Trusted Circle contacts could not be loaded.", result.error);
   return (Array.isArray(result.data) ? result.data : []) as ContactRow[];
 }
 
