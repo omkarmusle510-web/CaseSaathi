@@ -10,8 +10,23 @@ export async function invokeEdgeFunction(name, body, options = {}) {
     ...otherOptions,
     headers: { ...appUnlockHeaders(), ...(optionHeaders || {}) },
   });
-  if (error) throw new Error(error.message || `The ${name} operation failed.`);
+  if (error) throw new Error(await safeFunctionError(error, name));
   return data;
+}
+
+async function safeFunctionError(error, name) {
+  if (name === "security") {
+    try {
+      const context = error?.context;
+      if (context && typeof context.clone === "function") {
+        const payload = await context.clone().json();
+        if (typeof payload?.error === "string" && payload.error) return payload.error;
+      }
+    } catch {
+      // Keep the generic client error when the response body is unavailable.
+    }
+  }
+  return error?.message || `The ${name} operation failed.`;
 }
 
 export async function createCaseRecord({ title, description = "" }) {
