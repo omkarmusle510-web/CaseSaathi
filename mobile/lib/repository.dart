@@ -189,13 +189,16 @@ class ZenomRepository implements NotificationApi {
     });
   }
 
-  Future<JsonMap> inviteTrustedContact(
-      {required String name,
-      required String relationship,
-      required String phone}) {
+  Future<JsonMap> inviteTrustedContact({
+    required String name,
+    String email = '',
+    required String relationship,
+    String phone = '',
+  }) {
     return _invoke('security', <String, dynamic>{
       'action': 'invite_contact',
       'name': name,
+      'email': email,
       'relationship': relationship,
       'phone': phone,
     });

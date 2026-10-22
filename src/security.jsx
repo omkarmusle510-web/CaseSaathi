@@ -13,12 +13,31 @@ function SecurityField({ label, children, hint }) {
   );
 }
 
+function contactStatusBadge(contact) {
+  if (contact?.status === "revoked" || contact?.state === "revoked") {
+    return { label: "Revoked", className: "neutral" };
+  }
+  if (contact?.recipientLinked || contact?.state === "linked") {
+    return { label: "Linked", className: "green" };
+  }
+  if (contact?.state === "pending_request" || contact?.recipientMatched) {
+    return { label: "Pending request", className: "amber" };
+  }
+  return { label: "Invited", className: "amber" };
+}
+
+function contactPhoneCopy(contact) {
+  if (!contact?.phone) return "No phone number provided";
+  if (contact.phoneVerified) return `${contact.phone} (verified)`;
+  return `${contact.phone} (unverified contact info)`;
+}
+
 export function SecurityLoadingScreen() {
   return (
     <div className="lock-screen">
       <div className="neutral-page">
         <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
-        <div className="panel pad"><p className="eyebrow">PRIVATE WORKSPACE</p><h1>Checking security setup…</h1><p className="lede">Private records remain unavailable until the server confirms the app lock and Trusted Circle state.</p></div>
+        <div className="panel pad"><p className="eyebrow">PRIVATE WORKSPACE</p><h1>Checking security setup…</h1><p className="lede">Private records remain unavailable until the server confirms your app lock state.</p></div>
       </div>
     </div>
   );
@@ -64,16 +83,46 @@ export function AppLockScreen({ onUnlock, busy, error }) {
   );
 }
 
-export function SecuritySetupGate({ security, busy, error, onSetupPin, onInvite, onRefresh }) {
+export function IncomingTrustedRequestsPanel({ requests = [], busy = false, onAccept, onDecline }) {
+  if (!requests.length) return null;
+  return (
+    <section className="panel pad" style={{ marginTop: 15 }}>
+      <div className="panel-header">
+        <div>
+          <p className="eyebrow">INCOMING REQUESTS</p>
+          <h2>Trusted Circle requests for your account</h2>
+          <div className="panel-subtitle">Explicitly accept a request while signed in to your own Zenom account to receive event-specific in-app emergency notifications. Accepting never exposes your private workspace.</div>
+        </div>
+      </div>
+      <div className="security-contact-list">
+        {requests.map((request) => (
+          <div className="settings-row" key={request.id}>
+            <div>
+              <strong>{request.name || "Trusted Circle contact"}</strong>
+              <p>{request.relationship || "Trusted Circle request"} · {request.recipientLinked ? "Active and linked to your account" : "Awaiting your explicit acceptance"}</p>
+            </div>
+            <div className="admin-row-actions">
+              <span className={`status ${request.recipientLinked ? "green" : "amber"}`}>{request.recipientLinked ? "Linked" : "Pending"}</span>
+              {!request.recipientLinked && onAccept ? (
+                <button className="button small" type="button" disabled={busy} onClick={() => onAccept(request.id)}>Accept</button>
+              ) : null}
+              {onDecline ? (
+                <button className="button danger small" type="button" disabled={busy} onClick={() => onDecline(request.id)}>{request.recipientLinked ? "Leave" : "Decline"}</button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function SecuritySetupGate({ security, busy, error, onSetupPin, onAcceptRequest, onDeclineRequest }) {
   const [pin, setPin] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [locationConsent, setLocationConsent] = useState(false);
-  const [name, setName] = useState("");
-  const [relationship, setRelationship] = useState("");
-  const [phone, setPhone] = useState("");
   const [notice, setNotice] = useState(null);
   const [formBusy, setFormBusy] = useState(false);
-  const [invitationUrl, setInvitationUrl] = useState("");
 
   async function setup(event) {
     event.preventDefault();
@@ -93,119 +142,373 @@ export function SecuritySetupGate({ security, busy, error, onSetupPin, onInvite,
     setConfirmation("");
   }
 
-  async function invite(event) {
-    event.preventDefault();
-    setFormBusy(true);
-    setNotice(null);
-    const result = await onInvite({ name, relationship, phone });
-    setFormBusy(false);
-    if (result?.invitationUrl) {
-      setInvitationUrl(result.invitationUrl);
-      setNotice({ type: "success", message: "Invitation created. Share the private link directly with this contact. No automatic message was sent." });
-      setName("");
-      setRelationship("");
-      setPhone("");
-    } else if (result?.delivery?.errorCode === "manual_share_required" || result?.delivery?.status === "queued") {
-      setNotice({ type: "success", message: "Invitation created. Share the private link shown by your security service directly with this contact." });
-    } else if (result) {
-      setNotice({ type: "warning", message: "The invitation was recorded, but no delivery was claimed. Share the invitation link from your security service if available." });
-    }
-  }
-
-  const contacts = security?.contacts || [];
-  const canUseWorkspace = security?.trustedContactCount > 0;
   return (
     <div className="lock-screen">
       <div className="neutral-page security-setup-page">
         <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
-         <div className="page-heading"><div><p className="eyebrow">PRIVATE WORKSPACE / REQUIRED SETUP</p><h1>Set up your safety boundary.</h1><p className="lede">Before private records can load, create a six-digit app PIN and link at least one Trusted Circle member to their own authenticated Zenom account.</p></div></div>
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">PRIVATE WORKSPACE / APP LOCK SETUP</p>
+            <h1>Configure your six-digit app PIN.</h1>
+            <p className="lede">Your six-digit app PIN protects your private workspace. Trusted Circle contacts are optional and can be configured later in Settings → Security → Trusted Circle.</p>
+          </div>
+        </div>
         {error ? <div className="notice error" role="alert">{error}</div> : null}
         {notice ? <div className={`notice ${notice.type}`} role={notice.type === "error" ? "alert" : "status"}>{notice.message}</div> : null}
-        {!security?.pinConfigured ? (
-          <section className="panel pad">
-            <div className="panel-header"><div><p className="eyebrow">01 / APP LOCK</p><h2>Create your six-digit PIN</h2><div className="panel-subtitle">This is separate from your Supabase sign-in session. The PIN verifier is stored server-side as a salted, deliberately expensive hash.</div></div></div>
-            <form onSubmit={setup}>
-              <div className="grid two"><SecurityField label="Six-digit PIN"><input required inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" type="password" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={formBusy} /></SecurityField><SecurityField label="Confirm PIN"><input required inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={formBusy} /></SecurityField></div>
-              <label className="consent-line"><input type="checkbox" checked={locationConsent} onChange={(event) => setLocationConsent(event.target.checked)} disabled={formBusy} /><span><strong>Allow a one-time location request if an app-lock emergency occurs.</strong><small>No continuous tracking is used. A location is requested only at the emergency moment and is marked unavailable when no fix or permission exists.</small></span></label>
-              <button className="button" disabled={formBusy || pin.length !== 6 || confirmation.length !== 6} type="submit">{formBusy ? "Saving…" : "Save PIN and continue"}</button>
-            </form>
-          </section>
-        ) : (
-          <section className="panel pad">
-             <div className="panel-header"><div><p className="eyebrow">02 / TRUSTED CIRCLE</p><h2>Invite at least one trusted contact</h2><div className="panel-subtitle">A contact must authenticate their own Zenom account and accept the private invitation. They never receive account or Evidence Vault access.</div></div><button className="button secondary small" type="button" onClick={onRefresh} disabled={formBusy}>Refresh</button></div>
-            <form onSubmit={invite}>
-              <div className="grid two"><SecurityField label="Name"><input required maxLength="120" value={name} onChange={(event) => setName(event.target.value)} disabled={formBusy} placeholder="Someone you trust" /></SecurityField><SecurityField label="Relationship (optional)"><input maxLength="120" value={relationship} onChange={(event) => setRelationship(event.target.value)} disabled={formBusy} placeholder="Friend, family, advocate" /></SecurityField></div>
-              <SecurityField label="Phone number" hint="Use the full international format, for example +919876543210."><input required inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={formBusy} placeholder="+91…" /></SecurityField>
-               <button className="button" disabled={formBusy || !name.trim() || !phone.trim()} type="submit">{formBusy ? "Creating…" : "Create invitation"}</button>
-            </form>
-            {invitationUrl ? <div className="invitation-link-panel"><strong>Private invitation link</strong><p>Share this one-time link yourself. It does not grant account or Evidence Vault access.</p><div className="copy-row"><input aria-label="Private invitation link" readOnly value={invitationUrl} /><button className="button secondary small" type="button" onClick={() => { void navigator.clipboard?.writeText(invitationUrl); setNotice({ type: "success", message: "Private invitation link copied." }); }}>Copy</button></div></div> : null}
-             <div className="security-contact-list">{contacts.map((contact) => <div className="settings-row" key={contact.id}><div><strong>{contact.name}</strong><p>{contact.relationship || "Trusted contact"} · {contact.phone} · {contact.recipientLinked ? "Zenom account linked" : "Waiting for account acceptance"}</p></div><span className={`status ${contact.recipientLinked ? "green" : "amber"}`}>{contact.recipientLinked ? "Linked" : contact.invitation?.deliveryStatus === "queued" ? "Share link" : "Pending"}</span></div>)}</div>
-             {canUseWorkspace ? <div className="notice success" role="status">Trusted Circle setup is complete. Your private workspace will be available after the app PIN is verified.</div> : <p className="microcopy">The private workspace remains unavailable until one invitation is accepted by an authenticated Zenom account.</p>}
-          </section>
-        )}
+        <section className="panel pad">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">APP LOCK</p>
+              <h2>Create your six-digit PIN</h2>
+              <div className="panel-subtitle">This PIN is separate from your passwordless Supabase sign-in session. Once saved, your normal workspace unlocks immediately without requiring a Trusted Circle invitation.</div>
+            </div>
+          </div>
+          <form onSubmit={setup}>
+            <div className="grid two">
+              <SecurityField label="Six-digit PIN">
+                <input required inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" type="password" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={busy || formBusy} />
+              </SecurityField>
+              <SecurityField label="Confirm PIN">
+                <input required inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={busy || formBusy} />
+              </SecurityField>
+            </div>
+            <label className="consent-line">
+              <input type="checkbox" checked={locationConsent} onChange={(event) => setLocationConsent(event.target.checked)} disabled={busy || formBusy} />
+              <span>
+                <strong>Allow a one-time location request if an app-lock emergency occurs.</strong>
+                <small>No continuous tracking is used. A location is requested only at the emergency moment and is marked unavailable when no fix or permission exists.</small>
+              </span>
+            </label>
+            <button className="button" disabled={busy || formBusy || pin.length !== 6 || confirmation.length !== 6} type="submit">{busy || formBusy ? "Saving…" : "Save PIN and open workspace"}</button>
+          </form>
+        </section>
+        <IncomingTrustedRequestsPanel
+          requests={security?.incomingRequests || []}
+          busy={busy || formBusy}
+          onAccept={onAcceptRequest}
+          onDecline={onDeclineRequest}
+        />
       </div>
     </div>
   );
 }
 
-export function TrustedCircleView({ security, busy, onInvite, onRevoke, onSupport, onSetLocationConsent, onRefresh }) {
+export function TrustedCircleView({
+  security,
+  busy,
+  onInvite,
+  onRevoke,
+  onAcceptRequest,
+  onDeclineRequest,
+  onSetLocationConsent,
+  onSetDiscoveryPreferences,
+  onRefresh,
+  embedded = false,
+}) {
   const [name, setName] = useState("");
-  const [relationship, setRelationship] = useState("");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [message, setMessage] = useState("");
-  const [selectedContacts, setSelectedContacts] = useState(null);
-  const [confirmed, setConfirmed] = useState(false);
+  const [relationship, setRelationship] = useState("");
+  const [discoveryPhone, setDiscoveryPhone] = useState("");
   const [notice, setNotice] = useState(null);
   const [formBusy, setFormBusy] = useState(false);
   const [invitationUrl, setInvitationUrl] = useState("");
+
   const contacts = security?.contacts || [];
+  const incomingRequests = security?.incomingRequests || [];
   const eligible = contacts.filter((contact) => contact.status === "accepted" && contact.recipientLinked === true);
+  const emailDelivery = security?.emailDelivery || { available: false, reason: "email_provider_not_configured" };
+  const discovery = security?.discoveryPreferences || {
+    discoverableByEmail: true,
+    discoverableByPhone: false,
+    discoveryPhone: null,
+  };
 
   async function invite(event) {
     event.preventDefault();
+    if (!name.trim() || (!email.trim() && !phone.trim())) {
+      setNotice({ type: "error", message: "Enter a display name and an email address (or an international phone number to check for a discoverable account)." });
+      return;
+    }
     setFormBusy(true);
     setNotice(null);
-    const result = await onInvite({ name, relationship, phone });
+    setInvitationUrl("");
+    const result = await onInvite({
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      relationship: relationship.trim(),
+    });
     setFormBusy(false);
-    if (result?.invitationUrl) {
-      setInvitationUrl(result.invitationUrl);
-      setNotice({ type: "success", message: "Invitation created. Share the private link directly with this contact. No automatic message was sent." });
-      setName(""); setRelationship(""); setPhone("");
-    } else if (result?.delivery?.errorCode === "manual_share_required" || result?.delivery?.status === "queued") setNotice({ type: "success", message: "Invitation created. Share the private link directly with this contact." });
-    else if (result) setNotice({ type: "warning", message: "The invitation was recorded, but no delivery was claimed." });
-  }
+    if (!result) return;
 
-  async function support(event) {
-    event.preventDefault();
-    setFormBusy(true);
-    setNotice(null);
-    const result = await onSupport({ message, contactIds: selectedContacts ?? eligible.map((contact) => contact.id), confirmed });
-    setFormBusy(false);
-    if (result) {
-      setNotice({ type: result.status === "sent" ? "success" : "warning", message: result.status === "sent" ? "Support request sent to the selected trusted contacts." : "The request was recorded, but not every delivery was confirmed." });
-       setMessage(""); setConfirmed(false); setSelectedContacts(null);
+    if (result.status === "email_fallback_required") {
+      setNotice({
+        type: "warning",
+        message: result.message || "No matching discoverable Zenom account was found for that phone number. Enter an email address to send an invitation email instead. No SMS was sent.",
+      });
+      return;
+    }
+
+    if (result.status === "in_app_request_created") {
+      setNotice({
+        type: "success",
+        message: result.message || "Pending in-app Trusted Circle request created. The recipient must sign in and explicitly accept the request before notifications are enabled.",
+      });
+      setName("");
+      setEmail("");
+      setPhone("");
+      setRelationship("");
+      return;
+    }
+
+    if (result.invitationUrl) {
+      setInvitationUrl(result.invitationUrl);
+    }
+
+    if (result.delivery?.status === "sent") {
+      setNotice({
+        type: "success",
+        message: result.message || "Trusted Circle invitation email sent. The contact becomes eligible only after they authenticate and accept.",
+      });
+      setName("");
+      setEmail("");
+      setPhone("");
+      setRelationship("");
+    } else {
+      setNotice({
+        type: "warning",
+        message: result.message || result.delivery?.message || "The invitation was recorded, but email delivery is not configured on the server. No email was sent.",
+      });
+      setName("");
+      setEmail("");
+      setPhone("");
+      setRelationship("");
     }
   }
 
-  function toggleContact(id) {
-    setSelectedContacts((current) => {
-      const all = eligible.map((contact) => contact.id);
-      const selected = current === null ? all : current;
-      const next = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
-      return next.length === all.length ? null : next;
+  async function savePhoneDiscovery(event) {
+    event.preventDefault();
+    if (!onSetDiscoveryPreferences) return;
+    setFormBusy(true);
+    setNotice(null);
+    await onSetDiscoveryPreferences({
+      discoverableByEmail: discovery.discoverableByEmail,
+      discoverableByPhone: Boolean(discoveryPhone.trim()),
+      discoveryPhone: discoveryPhone.trim(),
     });
+    setFormBusy(false);
+    setDiscoveryPhone("");
+    setNotice({ type: "success", message: "Discovery preferences updated. Phone numbers remain unverified contact information." });
   }
 
   return (
     <>
-       <section className="page-heading"><div><p className="eyebrow">PRIVATE WORKSPACE / SAFETY</p><h1>Trusted Circle</h1><p className="lede">Link authenticated Zenom accounts for event-specific in-app emergency notifications. Contacts never receive account, case, incident, timeline, or Evidence Vault access.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={onRefresh} disabled={busy || formBusy}>Refresh status</button></div></section>
+      {!embedded ? (
+        <section className="page-heading">
+          <div>
+            <p className="eyebrow">SETTINGS / SECURITY</p>
+            <h1>Trusted Circle (Optional)</h1>
+            <p className="lede">Trusted Circle is optional. When configured, eligible linked Zenom accounts receive event-specific in-app notifications if an app-lock or manual emergency occurs. Contacts never receive access to your account, cases, incidents, timeline, or Evidence Vault.</p>
+          </div>
+          <div className="heading-actions">
+            <button className="button secondary" type="button" onClick={onRefresh} disabled={busy || formBusy}>Refresh status</button>
+          </div>
+        </section>
+      ) : (
+        <section className="panel pad" id="trusted-circle-settings" style={{ marginTop: 15 }}>
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">SECURITY / TRUSTED CIRCLE (OPTIONAL)</p>
+              <h2>Trusted Circle</h2>
+              <div className="panel-subtitle">Trusted Circle is optional—you can use Zenom with only your six-digit app PIN. If you choose to add contacts, linked recipients receive event-specific in-app emergency notifications in their own Zenom inbox without any access to your private records.</div>
+            </div>
+            <button className="button secondary small" type="button" onClick={onRefresh} disabled={busy || formBusy}>Refresh</button>
+          </div>
+          <p className="microcopy">
+            {eligible.length
+              ? `${eligible.length} linked contact${eligible.length === 1 ? " is" : "s are"} currently active for in-app emergency notifications.`
+              : "No linked contacts are active. If an emergency occurs without a linked contact, Zenom records the event honestly on the server and locks the app without claiming any recipient was notified."}
+          </p>
+        </section>
+      )}
       {notice ? <div className={`notice ${notice.type}`} role={notice.type === "error" ? "alert" : "status"}>{notice.message}</div> : null}
-      <div className="grid two">
-         <section className="panel pad"><div className="panel-header"><div><p className="eyebrow">CONTACTS</p><h2>Linked contacts</h2><div className="panel-subtitle">Emergency eligibility requires an accepted invitation linked to the recipient's authenticated Zenom account.</div></div></div>{contacts.length ? <div className="security-contact-list">{contacts.map((contact) => <div className="settings-row" key={contact.id}><div><strong>{contact.name}</strong><p>{contact.relationship || "Trusted contact"} · {contact.phone}</p><TrustedContactChannelSummary contact={contact} /></div><div className="admin-row-actions"><span className={`status ${contact.recipientLinked ? "green" : contact.status === "revoked" ? "neutral" : "amber"}`}>{contact.recipientLinked ? "Linked" : contact.status === "revoked" ? "Revoked" : "Awaiting acceptance"}</span>{contact.status !== "revoked" ? <button className="button danger small" type="button" disabled={busy || formBusy} onClick={async () => { if (window.confirm(`Revoke ${contact.name} from the Trusted Circle?`)) await onRevoke(contact.id); }}>Revoke</button> : null}</div></div>)}</div> : <p className="microcopy">No trusted contacts have been invited.</p>}</section>
-         <section className="panel pad"><div className="panel-header"><div><p className="eyebrow">INVITATION</p><h2>Add a trusted contact</h2><div className="panel-subtitle">Create a private invitation link and share it yourself. The recipient chooses whether to request a verification code.</div></div></div><form onSubmit={invite}><SecurityField label="Name"><input required maxLength="120" value={name} onChange={(event) => setName(event.target.value)} disabled={busy || formBusy} /></SecurityField><SecurityField label="Relationship (optional)"><input maxLength="120" value={relationship} onChange={(event) => setRelationship(event.target.value)} disabled={busy || formBusy} /></SecurityField><SecurityField label="Phone number"><input required inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={busy || formBusy} placeholder="+919876543210" /></SecurityField><button className="button" disabled={busy || formBusy || !name.trim() || !phone.trim()} type="submit">{formBusy ? "Creating…" : "Create invitation"}</button></form>{invitationUrl ? <div className="invitation-link-panel"><strong>Private invitation link</strong><p>Share this one-time link directly with the intended contact. It does not grant account or Evidence Vault access.</p><div className="copy-row"><input aria-label="Private invitation link" readOnly value={invitationUrl} /><button className="button secondary small" type="button" onClick={() => { void navigator.clipboard?.writeText(invitationUrl); setNotice({ type: "success", message: "Private invitation link copied." }); }}>Copy</button></div></div> : null}</section>
-       </div>
-       <section className="panel pad" style={{ marginTop: 15 }}><div className="panel-header"><div><p className="eyebrow">IN-APP DELIVERY</p><h2>Emergency alerts stay inside Zenom</h2><div className="panel-subtitle">No SMS, WhatsApp, email, or push message is sent. Linked recipients review the event in their authenticated Zenom inbox.</div></div></div><p className="microcopy">{eligible.length ? `${eligible.length} linked recipient${eligible.length === 1 ? " is" : "s are"} eligible for future emergency events.` : "No linked recipients are eligible yet."}</p></section>
-      <section className="panel pad" style={{ marginTop: 15 }}><div className="panel-header"><div><p className="eyebrow">LOCATION CONSENT</p><h2>One-time emergency location</h2><div className="panel-subtitle">This choice controls whether the app may request one location snapshot after the server records a PIN lockout. It never enables continuous tracking.</div></div></div><div className="settings-row"><div><strong>Allow a location request at emergency time</strong><p>{security?.locationConsent ? "Enabled. A location is requested only after an emergency lockout and is marked unavailable when no fix or permission exists." : "Disabled. Emergency alerts will not request a location."}</p></div><button className="switch" role="switch" aria-checked={security?.locationConsent === true} onClick={() => onSetLocationConsent?.(security?.locationConsent !== true)} disabled={busy || formBusy} aria-label="Toggle emergency location consent"><span /></button></div></section>
+      <div className="grid two" style={{ marginTop: embedded ? 15 : 0 }}>
+        <section className="panel pad">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">CONTACTS</p>
+              <h2>Trusted Circle contacts</h2>
+              <div className="panel-subtitle">Each contact shows its relationship status (Linked, Pending request, Invited, or Revoked) and phone verification state separately.</div>
+            </div>
+          </div>
+          {contacts.length ? (
+            <div className="security-contact-list">
+              {contacts.map((contact) => {
+                const badge = contactStatusBadge(contact);
+                return (
+                  <div className="settings-row" key={contact.id}>
+                    <div>
+                      <strong>{contact.name}</strong>
+                      <p>
+                        {contact.relationship || "Trusted contact"}
+                        {contact.email ? ` · ${contact.email}` : ""}
+                        {` · ${contactPhoneCopy(contact)}`}
+                      </p>
+                      <TrustedContactChannelSummary contact={contact} />
+                    </div>
+                    <div className="admin-row-actions">
+                      <span className={`status ${badge.className}`}>{badge.label}</span>
+                      {contact.status !== "revoked" ? (
+                        <button
+                          className="button danger small"
+                          type="button"
+                          disabled={busy || formBusy}
+                          onClick={async () => {
+                            if (window.confirm(`Revoke ${contact.name} from your Trusted Circle?`)) {
+                              await onRevoke(contact.id);
+                            }
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="microcopy">No Trusted Circle contacts added yet. Your workspace remains fully usable without any contacts.</p>
+          )}
+        </section>
+        <section className="panel pad">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">ADD CONTACT</p>
+              <h2>Add a Trusted Circle contact</h2>
+              <div className="panel-subtitle">If the email or discoverable phone matches an eligible Zenom account, Zenom creates a pending in-app request that the recipient must accept. Otherwise, Zenom sends an invitation email when email delivery is configured.</div>
+            </div>
+          </div>
+          <form onSubmit={invite}>
+            <div className="grid two">
+              <SecurityField label="Display name">
+                <input required maxLength="120" value={name} onChange={(event) => setName(event.target.value)} disabled={busy || formBusy} placeholder="Someone you trust" />
+              </SecurityField>
+              <SecurityField label="Relationship (optional)">
+                <input maxLength="120" value={relationship} onChange={(event) => setRelationship(event.target.value)} disabled={busy || formBusy} placeholder="Friend, family, advocate" />
+              </SecurityField>
+            </div>
+            <SecurityField label="Email address" hint="Primary identity and invitation channel. Required to send an email invitation when no discoverable account matches.">
+              <input type="email" maxLength="254" value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy || formBusy} placeholder="contact@example.com" />
+            </SecurityField>
+            <SecurityField label="Phone number (optional, saved as unverified)" hint="Normalized international format (e.g. +919876543210). Stored as unverified contact info; no SMS or OTP is sent in this phase.">
+              <input inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={busy || formBusy} placeholder="+919876543210 (optional)" />
+            </SecurityField>
+            <button className="button" disabled={busy || formBusy || !name.trim() || (!email.trim() && !phone.trim())} type="submit">
+              {formBusy ? "Saving…" : "Send request or invitation"}
+            </button>
+          </form>
+          {!emailDelivery.available ? (
+            <p className="microcopy" style={{ marginTop: 10 }}>
+              Email provider status: not configured ({emailDelivery.reason || "email_provider_not_configured"}). Existing Zenom accounts still receive in-app requests immediately; for non-users, Zenom will generate an expiring invitation link without claiming an email was sent.
+            </p>
+          ) : null}
+          {invitationUrl ? (
+            <div className="invitation-link-panel">
+              <strong>Expiring invitation link</strong>
+              <p>Only the intended recipient email can accept this invitation after authenticating in Zenom. It never grants access to your private records.</p>
+              <div className="copy-row">
+                <input aria-label="Private invitation link" readOnly value={invitationUrl} />
+                <button
+                  className="button secondary small"
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(invitationUrl);
+                    setNotice({ type: "success", message: "Invitation link copied." });
+                  }}
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      </div>
+      <IncomingTrustedRequestsPanel
+        requests={incomingRequests}
+        busy={busy || formBusy}
+        onAccept={onAcceptRequest}
+        onDecline={onDeclineRequest}
+      />
+      <div className="grid two" style={{ marginTop: 15 }}>
+        <section className="panel pad">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">DISCOVERY OPT-IN</p>
+              <h2>Account matching preferences</h2>
+              <div className="panel-subtitle">Control whether other authenticated Zenom users can send you a pending in-app Trusted Circle request when they enter your email or unverified phone number.</div>
+            </div>
+          </div>
+          <div className="settings-row">
+            <div>
+              <strong>Allow in-app requests by verified email</strong>
+              <p>{discovery.discoverableByEmail ? "Enabled. Other Zenom users who enter your email can create a pending in-app request for you to review." : "Disabled. Other users cannot match your account by email."}</p>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={discovery.discoverableByEmail === true}
+              onClick={() => onSetDiscoveryPreferences?.({ discoverableByEmail: !discovery.discoverableByEmail })}
+              disabled={busy || formBusy || !onSetDiscoveryPreferences}
+              aria-label="Toggle email discovery opt-in"
+            >
+              <span />
+            </button>
+          </div>
+          <form onSubmit={savePhoneDiscovery} style={{ marginTop: 12 }}>
+            <SecurityField
+              label="Optional discovery phone (unverified)"
+              hint={discovery.discoveryPhone ? `Current unverified discovery phone: ${discovery.discoveryPhone} (${discovery.discoverableByPhone ? "opt-in enabled" : "disabled"}). Matching never verifies phone ownership.` : "Enter an international phone number if you want to opt into in-app request matching by phone. Saved as unverified."}
+            >
+              <input inputMode="tel" value={discoveryPhone} onChange={(event) => setDiscoveryPhone(event.target.value)} disabled={busy || formBusy || !onSetDiscoveryPreferences} placeholder="+919876543210 (leave blank to clear)" />
+            </SecurityField>
+            {onSetDiscoveryPreferences ? (
+              <button className="button secondary small" type="submit" disabled={busy || formBusy}>Save phone discovery preference</button>
+            ) : null}
+          </form>
+        </section>
+        <section className="panel pad">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">LOCATION CONSENT &amp; DELIVERY</p>
+              <h2>One-time emergency location</h2>
+              <div className="panel-subtitle">Controls whether Zenom may request one location snapshot after an emergency lockout or manual emergency. No SMS, WhatsApp, or push delivery is used in this phase.</div>
+            </div>
+          </div>
+          <div className="settings-row">
+            <div>
+              <strong>Allow a location request at emergency time</strong>
+              <p>{security?.locationConsent ? "Enabled. A location is requested only at the emergency moment and marked unavailable when no fix or permission exists." : "Disabled. Emergency events will not request a location."}</p>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={security?.locationConsent === true}
+              onClick={() => onSetLocationConsent?.(security?.locationConsent !== true)}
+              disabled={busy || formBusy}
+              aria-label="Toggle emergency location consent"
+            >
+              <span />
+            </button>
+          </div>
+          <p className="microcopy" style={{ marginTop: 10 }}>
+            {eligible.length
+              ? `${eligible.length} linked recipient${eligible.length === 1 ? " is" : "s are"} eligible for future in-app emergency notifications.`
+              : "No linked recipients are configured. Emergency events are still recorded for your account without notifying any recipient."}
+          </p>
+        </section>
+      </div>
     </>
   );
 }
@@ -236,9 +539,16 @@ export function TrustedInvitationAcceptView() {
     if (!supabase || !email.trim()) return;
     setState({ status: "requesting", message: "" });
     try {
-      const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
+      const emailRedirectTo = typeof window !== "undefined" ? window.location.href : undefined;
+      const { error } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: emailRedirectTo ? { emailRedirectTo } : undefined,
+      });
       if (error) throw error;
-      setState({ status: "code_requested", message: "Check your email for the Zenom sign-in link, then return here to link your account." });
+      setState({
+        status: "code_requested",
+        message: "Check your email for the passwordless Zenom sign-in link. Opening that link will return you here so you can accept this Trusted Circle invitation.",
+      });
     } catch (error) {
       setState({ status: "error", message: error.message || "The sign-in link could not be requested." });
     }
@@ -258,6 +568,42 @@ export function TrustedInvitationAcceptView() {
   }
 
   return (
-    <div className="lock-screen"><div className="neutral-page"><div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div><section className="panel pad"><p className="eyebrow">TRUSTED CIRCLE</p><h1>Link your Zenom account</h1><p className="lede">This invitation links your authenticated Zenom account to a Trusted Circle contact. It does not verify a phone number, create access to the owner's account, or expose case records.</p>{!token ? <div className="notice error" role="alert">This invitation link is missing its one-time token.</div> : state.status === "success" ? <div className="notice success" role="status">{state.message}</div> : !session ? <form onSubmit={signIn}><SecurityField label="Your Zenom email"><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={!supabaseConfigured || state.status === "requesting"} /></SecurityField>{state.status === "error" ? <div className="notice error" role="alert">{state.message}</div> : null}{state.status === "code_requested" ? <div className="notice info" role="status">{state.message}</div> : null}<button className="button" disabled={!supabaseConfigured || state.status === "requesting" || !email.trim()} type="submit">{state.status === "requesting" ? "Requesting…" : "Send sign-in link"}</button></form> : <form onSubmit={submit}>{state.status === "error" ? <div className="notice error" role="alert">{state.message}</div> : null}<button className="button" disabled={state.status === "loading"} type="submit">{state.status === "loading" ? "Linking…" : "Accept invitation"}</button></form>}</section></div></div>
+    <div className="lock-screen">
+      <div className="neutral-page">
+        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <section className="panel pad">
+          <p className="eyebrow">TRUSTED CIRCLE INVITATION</p>
+          <h1>Link your Zenom account</h1>
+          <p className="lede">This invitation links your authenticated Zenom account to a Trusted Circle contact for event-specific in-app emergency notifications. Acceptance is bound to your verified email identity and never grants access to the owner's case records or Evidence Vault.</p>
+          {!token ? (
+            <div className="notice error" role="alert">This invitation link is missing its one-time token.</div>
+          ) : state.status === "success" ? (
+            <div className="notice success" role="status">{state.message}</div>
+          ) : !session ? (
+            <form onSubmit={signIn}>
+              <SecurityField label="Your invited email address" hint="Sign in or create your passwordless Zenom account using the exact email address that received this invitation.">
+                <input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={!supabaseConfigured || state.status === "requesting"} placeholder="you@example.com" />
+              </SecurityField>
+              {state.status === "error" ? <div className="notice error" role="alert">{state.message}</div> : null}
+              {state.status === "code_requested" ? <div className="notice info" role="status">{state.message}</div> : null}
+              <button className="button" disabled={!supabaseConfigured || state.status === "requesting" || !email.trim()} type="submit">
+                {state.status === "requesting" ? "Sending magic link…" : "Send sign-in / sign-up link"}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={submit}>
+              <p className="microcopy" style={{ marginBottom: 12 }}>
+                Signed in as <strong>{session.user?.email || "authenticated account"}</strong>. Forwarded invitations cannot be linked to a different email address.
+              </p>
+              {state.status === "error" ? <div className="notice error" role="alert">{state.message}</div> : null}
+              <div className="action-row">
+                <button className="button" disabled={state.status === "loading"} type="submit">{state.status === "loading" ? "Linking…" : "Accept invitation"}</button>
+                <button className="button secondary" type="button" disabled={state.status === "loading"} onClick={() => void supabase?.auth.signOut()}>Use a different email</button>
+              </div>
+            </form>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }

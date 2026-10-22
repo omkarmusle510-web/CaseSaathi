@@ -556,5 +556,23 @@ export function NotificationPreferencesPanel({
 }
 
 export function TrustedContactChannelSummary({ contact }) {
-  return contact?.recipientLinked ? <span className="trusted-channel-summary">Linked Zenom account</span> : <span className="trusted-channel-summary muted">Invitation not linked</span>;
+  const phoneLabel = contact?.phone
+    ? (contact.phoneVerified ? "Phone verified" : "Phone unverified")
+    : "No phone stored";
+  if (contact?.status === "revoked" || contact?.state === "revoked") {
+    return <span className="trusted-channel-summary muted">Revoked · {phoneLabel}</span>;
+  }
+  if (contact?.recipientLinked) {
+    return <span className="trusted-channel-summary">Linked Zenom account · {phoneLabel}</span>;
+  }
+  if (contact?.state === "pending_request" || contact?.recipientMatched) {
+    return <span className="trusted-channel-summary muted">Pending in-app request (awaiting recipient acceptance) · {phoneLabel}</span>;
+  }
+  const delivery = contact?.invitation?.deliveryStatus;
+  const deliveryCopy = delivery === "sent"
+    ? "Invitation email sent"
+    : delivery === "unconfigured"
+    ? "Email service not configured"
+    : "Invited (awaiting signup/acceptance)";
+  return <span className="trusted-channel-summary muted">{deliveryCopy} · {phoneLabel}</span>;
 }

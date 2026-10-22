@@ -1,14 +1,19 @@
-import { authenticatedContext, serviceClient } from "../_shared/supabase.ts";
+import { authenticatedContext, serviceClient, type AuthenticatedContext } from "../_shared/supabase.ts";
 import { corsHeaders, errorResponse, json } from "../_shared/http.ts";
 import { processNotificationJobs } from "../_shared/notification-engine.ts";
 import {
   assertSixDigitPin,
+  checkInvitationEmailConfiguration,
   createPinSecret,
   derivePinHash,
   hashOpaqueValue,
+  maskEmail,
   maskPhone,
-  normalizePhone,
+  normalizeOptionalEmail,
+  normalizeOptionalPhone,
   randomBase64Url,
+  resolveInvitationRedirectUrl,
+  sendTrustedCircleInvitationEmail,
   INVITATION_TTL_HOURS,
   APP_UNLOCK_TTL_MINUTES,
 } from "../_shared/app-lock.ts";
@@ -24,6 +29,10 @@ type SecurityProfile = {
   consecutive_failures: number;
   lockout_until: string | null;
   location_consent: boolean;
+  discoverable_by_email?: boolean;
+  discoverable_by_phone?: boolean;
+  discovery_phone_e164?: string | null;
+  discovery_phone_verified_at?: string | null;
 };
 
 type ContactRow = {
@@ -31,8 +40,11 @@ type ContactRow = {
   owner_id: string;
   name: string;
   relationship: string;
-  phone_e164: string;
-  status: "pending" | "accepted" | "revoked";
+  email?: string | null;
+  phone_e164: string | null;
+  status: "pending" | "invited" | "accepted" | "revoked";
+  invitation_channel?: "in_app_request" | "email_invitation" | "manual_link" | null;
+  phone_verification_status?: "not_provided" | "unverified" | "pending_verification" | "verified" | null;
   phone_verified_at: string | null;
   accepted_at: string | null;
   revoked_at: string | null;
@@ -59,27 +71,39 @@ function optionalString(body: Body, field: string, maxLength = 2000): string {
   return trimmed;
 }
 
-function booleanValue(body: Body, field: string, fallback = false): boolean {
-  const value = body[field];
-  return value === undefined ? fallback : value === true;
-}
-
-// PostgREST error codes/messages describe schema or permission problems, never
-// credentials. Log them and expose only the short code to the caller.
+// PostgREST errors may expose schema or privilege diagnostics, but never credentials.
 function dbFailure(message: string, error: { code?: string; message?: string }): Error {
   console.error("security database error", error.code ?? "unknown", error.message ?? "");
   return new Error(error.code ? `${message} (database code ${error.code})` : message);
 }
 
+function contactState(contact: ContactRow): "linked" | "pending_request" | "invited" | "revoked" {
+  if (contact.status === "revoked") return "revoked";
+  if (contact.status === "accepted" && Boolean(contact.recipient_user_id && contact.linked_at)) return "linked";
+  if (contact.recipient_user_id && contact.invitation_channel === "in_app_request") return "pending_request";
+  if (contact.status === "invited") return "invited";
+  return contact.recipient_user_id ? "pending_request" : "invited";
+}
+
 function contactProjection(contact: ContactRow, invitation?: Record<string, unknown> | null) {
+  const recipientLinked = Boolean(contact.recipient_user_id && contact.linked_at);
+  const phoneVerified = Boolean(contact.phone_verified_at);
+  const phoneVerificationStatus = contact.phone_e164
+    ? (phoneVerified ? "verified" : (contact.phone_verification_status || "unverified"))
+    : "not_provided";
   return {
     id: contact.id,
     name: contact.name,
     relationship: contact.relationship,
-    phone: maskPhone(contact.phone_e164),
+    email: contact.email ? maskEmail(contact.email) : null,
+    phone: contact.phone_e164 ? maskPhone(contact.phone_e164) : "",
     status: contact.status,
-    phoneVerified: Boolean(contact.phone_verified_at),
-    recipientLinked: Boolean(contact.recipient_user_id && contact.linked_at),
+    state: contactState(contact),
+    invitationChannel: contact.invitation_channel || (contact.recipient_user_id ? "in_app_request" : "email_invitation"),
+    phoneVerified,
+    phoneVerificationStatus,
+    recipientLinked,
+    recipientMatched: Boolean(contact.recipient_user_id),
     acceptedAt: contact.accepted_at,
     createdAt: contact.created_at,
     invitation: invitation
@@ -88,6 +112,7 @@ function contactProjection(contact: ContactRow, invitation?: Record<string, unkn
           deliveryStatus: invitation.delivery_status || "queued",
           invitationUrl: invitation.invitation_url || null,
           lastSentAt: invitation.last_sent_at || null,
+          lastErrorCode: invitation.last_error_code || null,
         }
       : null,
   };
@@ -96,7 +121,7 @@ function contactProjection(contact: ContactRow, invitation?: Record<string, unkn
 async function loadProfile(db: Database, ownerId: string): Promise<SecurityProfile | null> {
   const result = await db
     .from("zenom_security_profiles")
-    .select("owner_id,pin_salt,pin_hash,pin_iterations,consecutive_failures,lockout_until,location_consent")
+    .select("owner_id,pin_salt,pin_hash,pin_iterations,consecutive_failures,lockout_until,location_consent,discoverable_by_email,discoverable_by_phone,discovery_phone_e164,discovery_phone_verified_at")
     .eq("owner_id", ownerId)
     .maybeSingle();
   if (result.error) throw dbFailure("Security configuration could not be checked.", result.error);
@@ -106,11 +131,58 @@ async function loadProfile(db: Database, ownerId: string): Promise<SecurityProfi
 async function loadContacts(db: Database, ownerId: string): Promise<ContactRow[]> {
   const result = await db
     .from("trusted_contacts")
-    .select("id,owner_id,name,relationship,phone_e164,status,phone_verified_at,accepted_at,revoked_at,recipient_user_id,linked_at,created_at")
+    .select("id,owner_id,name,relationship,email,phone_e164,status,invitation_channel,phone_verification_status,phone_verified_at,accepted_at,revoked_at,recipient_user_id,linked_at,created_at")
     .eq("owner_id", ownerId)
     .order("created_at", { ascending: false });
   if (result.error) throw dbFailure("Trusted Circle contacts could not be loaded.", result.error);
   return (Array.isArray(result.data) ? result.data : []) as ContactRow[];
+}
+
+async function loadIncomingRequests(
+  db: Database,
+  userId: string,
+  userEmail: string | null,
+  emailVerified: boolean,
+): Promise<Array<Record<string, unknown>>> {
+  const byUserResult = await db
+    .from("trusted_contacts")
+    .select("id,owner_id,name,relationship,email,status,invitation_channel,recipient_user_id,linked_at,accepted_at,created_at")
+    .eq("recipient_user_id", userId)
+    .neq("status", "revoked")
+    .order("created_at", { ascending: false });
+  if (byUserResult.error) throw dbFailure("Trusted Circle requests could not be checked.", byUserResult.error);
+
+  let byEmailRows: Array<Record<string, unknown>> = [];
+  if (emailVerified && userEmail) {
+    const byEmailResult = await db
+      .from("trusted_contacts")
+      .select("id,owner_id,name,relationship,email,status,invitation_channel,recipient_user_id,linked_at,accepted_at,created_at")
+      .is("recipient_user_id", null)
+      .eq("email", userEmail.toLowerCase())
+      .in("status", ["pending", "invited"])
+      .order("created_at", { ascending: false });
+    if (byEmailResult.error) throw dbFailure("Trusted Circle invitations could not be checked.", byEmailResult.error);
+    byEmailRows = (Array.isArray(byEmailResult.data) ? byEmailResult.data : []) as Array<Record<string, unknown>>;
+  }
+
+  const seen = new Set<string>();
+  const combined: Array<Record<string, unknown>> = [];
+  for (const row of [...(Array.isArray(byUserResult.data) ? byUserResult.data : []), ...byEmailRows] as Array<Record<string, unknown>>) {
+    const id = String(row.id || "");
+    if (!id || seen.has(id) || String(row.owner_id || "") === userId) continue;
+    seen.add(id);
+    const recipientLinked = Boolean(row.recipient_user_id && row.linked_at && row.status === "accepted");
+    combined.push({
+      id,
+      name: String(row.name || "Trusted contact"),
+      relationship: String(row.relationship || ""),
+      status: recipientLinked ? "accepted" : "pending",
+      recipientLinked,
+      createdAt: row.created_at || null,
+      acceptedAt: row.accepted_at || null,
+    });
+  }
+  return combined;
 }
 
 async function latestInvitations(db: Database, contacts: ContactRow[]): Promise<Map<string, Record<string, unknown>>> {
@@ -118,10 +190,10 @@ async function latestInvitations(db: Database, contacts: ContactRow[]): Promise<
   if (!ids.length) return new Map();
   const result = await db
     .from("trusted_contact_invitations")
-    .select("contact_id,expires_at,delivery_status,last_sent_at,created_at")
+    .select("contact_id,expires_at,delivery_status,last_sent_at,last_error_code,created_at,revoked_at")
     .in("contact_id", ids)
     .order("created_at", { ascending: false });
-  if (result.error) throw new Error("Trusted Circle invitation state could not be loaded.");
+  if (result.error) throw dbFailure("Trusted Circle invitation state could not be loaded.", result.error);
   const map = new Map<string, Record<string, unknown>>();
   for (const row of (Array.isArray(result.data) ? result.data : []) as Array<Record<string, unknown>>) {
     const id = typeof row.contact_id === "string" ? row.contact_id : "";
@@ -130,48 +202,107 @@ async function latestInvitations(db: Database, contacts: ContactRow[]): Promise<
   return map;
 }
 
-async function securityStatus(db: Database, ownerId: string) {
-  const [profile, contacts] = await Promise.all([loadProfile(db, ownerId), loadContacts(db, ownerId)]);
+async function enforceRateLimit(db: Database, actorId: string, action: string, window = "15 minutes", maxAttempts = 10) {
+  const result = await db.rpc("zenom_check_trusted_circle_rate_limit", {
+    p_actor_id: actorId,
+    p_action: action,
+    p_window: window,
+    p_max_attempts: maxAttempts,
+  });
+  if (result.error) throw new Error("Rate limit state could not be verified.");
+  if (result.data !== true) {
+    throw new Error("Too many Trusted Circle requests in a short window. Please wait a few minutes and try again.");
+  }
+}
+
+async function issueAppUnlockToken(db: Database, ownerId: string): Promise<string> {
+  const appUnlockToken = randomBase64Url(32);
+  const issued = await db.from("zenom_app_unlock_sessions").insert({
+    owner_id: ownerId,
+    token_hash: await hashOpaqueValue(appUnlockToken),
+    expires_at: new Date(Date.now() + APP_UNLOCK_TTL_MINUTES * 60 * 1000).toISOString(),
+  });
+  if (issued.error) throw new Error("App unlock could not be issued.");
+  return appUnlockToken;
+}
+
+async function securityStatus(db: Database, ownerId: string, userEmail: string | null = null, emailVerified = false) {
+  const [profile, contacts, incomingRequests] = await Promise.all([
+    loadProfile(db, ownerId),
+    loadContacts(db, ownerId),
+    loadIncomingRequests(db, ownerId, userEmail, emailVerified),
+  ]);
   const invitations = await latestInvitations(db, contacts);
-  const linkedRecipient = await db.from("trusted_contacts")
-    .select("id,owner_id")
-    .eq("recipient_user_id", ownerId)
-    .eq("status", "accepted")
-    .limit(1);
-  if (linkedRecipient.error) throw new Error("Trusted Circle identity could not be checked.");
-  if (!profile && Array.isArray(linkedRecipient.data) && linkedRecipient.data[0]?.id) {
+  const emailConfig = checkInvitationEmailConfiguration();
+  const hasAcceptedIncoming = incomingRequests.some((req) => req.recipientLinked === true);
+  if (!profile && hasAcceptedIncoming) {
     return {
       pinConfigured: false,
       trustedContactCount: 0,
+      trustedCircleConfigured: false,
       setupComplete: true,
       recipientOnly: true,
       locationConsent: false,
       locked: false,
+      emailDelivery: emailConfig,
+      discoveryPreferences: {
+        discoverableByEmail: false,
+        discoverableByPhone: false,
+        discoveryPhone: null,
+        discoveryPhoneVerified: false,
+      },
       contacts: [],
+      incomingRequests,
     };
   }
-  const acceptedVerified = contacts.filter((contact) => contact.status === "accepted" && Boolean(contact.recipient_user_id && contact.linked_at));
+  const acceptedLinked = contacts.filter((contact) => contact.status === "accepted" && Boolean(contact.recipient_user_id && contact.linked_at));
   const locked = Boolean(profile?.lockout_until && new Date(profile.lockout_until).getTime() > Date.now());
   return {
     pinConfigured: Boolean(profile),
-    trustedContactCount: acceptedVerified.length,
-    setupComplete: Boolean(profile && acceptedVerified.length > 0),
+    trustedContactCount: acceptedLinked.length,
+    trustedCircleConfigured: acceptedLinked.length > 0,
+    // Trusted Circle is optional: workspace setup is complete once the owner's
+    // six-digit app PIN is configured.
+    setupComplete: Boolean(profile),
     recipientOnly: false,
     locationConsent: profile?.location_consent === true,
     locked,
+    emailDelivery: emailConfig,
+    discoveryPreferences: {
+      discoverableByEmail: profile ? profile.discoverable_by_email !== false : true,
+      discoverableByPhone: profile?.discoverable_by_phone === true,
+      discoveryPhone: profile?.discovery_phone_e164 ? maskPhone(profile.discovery_phone_e164) : null,
+      discoveryPhoneVerified: false,
+    },
     contacts: contacts.map((contact) => contactProjection(contact, invitations.get(contact.id) || null)),
+    incomingRequests,
   };
 }
 
-async function setupPin(db: Database, ownerId: string, body: Body) {
+async function setupPin(
+  db: Database,
+  context: AuthenticatedContext,
+  body: Body,
+) {
+  const ownerId = context.userId;
   const pin = body.pin;
   const confirmation = body.confirmation;
   assertSixDigitPin(pin, "PIN");
   assertSixDigitPin(confirmation, "PIN confirmation");
   if (pin !== confirmation) throw new Error("PIN confirmation does not match.");
   const current = await loadProfile(db, ownerId);
+  if (current) {
+    if (!context.appUnlockToken) throw new Error("Unlock the app before changing your six-digit PIN.");
+    const tokenHash = await hashOpaqueValue(context.appUnlockToken);
+    const valid = await context.client.rpc("zenom_validate_app_unlock", { p_token_hash: tokenHash });
+    if (valid.error || valid.data !== true) throw new Error("Unlock the app before changing your six-digit PIN.");
+  }
   const secret = await createPinSecret(pin);
   const locationConsent = body.locationConsent === undefined ? current?.location_consent === true : body.locationConsent === true;
+  const discoverableByEmail = body.discoverableByEmail === undefined
+    ? (current ? current.discoverable_by_email !== false : true)
+    : body.discoverableByEmail === true;
+  const nowIso = new Date().toISOString();
   const result = await db.from("zenom_security_profiles").upsert({
     owner_id: ownerId,
     pin_salt: secret.salt,
@@ -182,13 +313,21 @@ async function setupPin(db: Database, ownerId: string, body: Body) {
     lockout_until: null,
     lock_episode_id: null,
     location_consent: locationConsent,
-    updated_at: new Date().toISOString(),
+    discoverable_by_email: discoverableByEmail,
+    last_verified_at: nowIso,
+    updated_at: nowIso,
   }, { onConflict: "owner_id" });
   if (result.error) throw new Error("The app PIN could not be saved.");
-  return { status: "configured", ...(await securityStatus(db, ownerId)) };
+  const appUnlockToken = await issueAppUnlockToken(db, ownerId);
+  return {
+    status: "configured",
+    appUnlockToken,
+    ...(await securityStatus(db, ownerId, context.userEmail, context.emailVerified)),
+  };
 }
 
-async function setLocationConsent(db: Database, ownerId: string, body: Body) {
+async function setLocationConsent(db: Database, context: AuthenticatedContext, body: Body) {
+  const ownerId = context.userId;
   const profile = await loadProfile(db, ownerId);
   if (!profile) throw new Error("Set up the six-digit app PIN before choosing location consent.");
   const result = await db.from("zenom_security_profiles").update({
@@ -196,78 +335,373 @@ async function setLocationConsent(db: Database, ownerId: string, body: Body) {
     updated_at: new Date().toISOString(),
   }).eq("owner_id", ownerId);
   if (result.error) throw new Error("Location consent could not be saved.");
-  return securityStatus(db, ownerId);
+  return securityStatus(db, ownerId, context.userEmail, context.emailVerified);
 }
 
-async function inviteContact(db: Database, ownerId: string, body: Body) {
+async function setDiscoveryPreferences(db: Database, context: AuthenticatedContext, body: Body) {
+  const ownerId = context.userId;
   const profile = await loadProfile(db, ownerId);
-  if (!profile) throw new Error("Set up the six-digit app PIN before inviting a trusted contact.");
+  if (!profile) throw new Error("Set up the six-digit app PIN before changing discovery preferences.");
+  const discoverableByEmail = body.discoverableByEmail === undefined
+    ? profile.discoverable_by_email !== false
+    : body.discoverableByEmail === true;
+  const discoveryPhone = body.discoveryPhone === undefined
+    ? (profile.discovery_phone_e164 || null)
+    : normalizeOptionalPhone(body.discoveryPhone);
+  const discoverableByPhone = Boolean(
+    discoveryPhone && (body.discoverableByPhone === undefined ? profile.discoverable_by_phone === true : body.discoverableByPhone === true),
+  );
+  const result = await db.from("zenom_security_profiles").update({
+    discoverable_by_email: discoverableByEmail,
+    discoverable_by_phone: discoverableByPhone,
+    discovery_phone_e164: discoveryPhone,
+    // Entering or matching a phone number never verifies phone ownership.
+    discovery_phone_verified_at: null,
+    updated_at: new Date().toISOString(),
+  }).eq("owner_id", ownerId);
+  if (result.error) throw new Error("Trusted Circle discovery preferences could not be saved.");
+  return securityStatus(db, ownerId, context.userEmail, context.emailVerified);
+}
+
+async function findExistingContactForOwner(
+  db: Database,
+  ownerId: string,
+  email: string | null,
+  phone: string | null,
+  recipientUserId: string | null,
+): Promise<{ id: string; status: string } | null> {
+  if (recipientUserId) {
+    const byRecipient = await db
+      .from("trusted_contacts")
+      .select("id,status")
+      .eq("owner_id", ownerId)
+      .eq("recipient_user_id", recipientUserId)
+      .maybeSingle();
+    if (byRecipient.error) throw new Error("The trusted contact could not be checked.");
+    if (byRecipient.data?.id) return { id: String(byRecipient.data.id), status: String(byRecipient.data.status) };
+  }
+  if (email) {
+    const byEmail = await db
+      .from("trusted_contacts")
+      .select("id,status")
+      .eq("owner_id", ownerId)
+      .eq("email", email)
+      .maybeSingle();
+    if (byEmail.error) throw new Error("The trusted contact could not be checked.");
+    if (byEmail.data?.id) return { id: String(byEmail.data.id), status: String(byEmail.data.status) };
+  }
+  if (phone) {
+    const byPhone = await db
+      .from("trusted_contacts")
+      .select("id,status")
+      .eq("owner_id", ownerId)
+      .eq("phone_e164", phone)
+      .maybeSingle();
+    if (byPhone.error) throw new Error("The trusted contact could not be checked.");
+    if (byPhone.data?.id) return { id: String(byPhone.data.id), status: String(byPhone.data.status) };
+  }
+  return null;
+}
+
+async function inviteContact(db: Database, context: AuthenticatedContext, body: Body) {
+  const ownerId = context.userId;
+  const profile = await loadProfile(db, ownerId);
+  if (!profile) throw new Error("Set up the six-digit app PIN before adding a Trusted Circle contact.");
+  await enforceRateLimit(db, ownerId, "invite_contact", "15 minutes", 10);
+
   const name = stringValue(body, "name", 120);
   const relationship = optionalString(body, "relationship", 120);
-  const phone = normalizePhone(body.phone);
-  const existingResult = await db.from("trusted_contacts").select("id,status").eq("owner_id", ownerId).eq("phone_e164", phone).maybeSingle();
-  if (existingResult.error) throw new Error("The trusted contact could not be checked.");
+  const email = normalizeOptionalEmail(body.email);
+  const phone = normalizeOptionalPhone(body.phone);
+  if (!email && !phone) {
+    throw new Error("Provide an email address for invitations and account matching, or an international phone number to check for a discoverable account.");
+  }
+  if (email && context.userEmail && email === context.userEmail.toLowerCase()) {
+    throw new Error("You cannot add your own Zenom account to your Trusted Circle.");
+  }
+
+  const lookupResult = await db.rpc("zenom_resolve_discoverable_account", {
+    p_owner_id: ownerId,
+    p_email: email,
+    p_phone_e164: phone,
+  });
+  if (lookupResult.error) throw new Error("Account eligibility could not be checked.");
+  const lookup = (lookupResult.data && typeof lookupResult.data === "object"
+    ? lookupResult.data
+    : { matched: false, matchType: null, recipientUserId: null }) as {
+      matched?: boolean;
+      matchType?: "email" | "phone" | null;
+      recipientUserId?: string | null;
+    };
+
+  const matchedUserId = lookup.matched && typeof lookup.recipientUserId === "string" && lookup.recipientUserId
+    ? lookup.recipientUserId
+    : null;
+
+  // If the caller provided only a phone number and no discoverable account
+  // matched, explain honestly and offer email invitation as the fallback.
+  // Never pretend that SMS was sent.
+  if (!matchedUserId && !email) {
+    return {
+      status: "email_fallback_required",
+      code: "no_matching_discoverable_phone_account",
+      message: "No eligible, discoverable Zenom account matched this phone number. SMS invitations are not sent in this phase—enter an email address to send a Trusted Circle email invitation instead.",
+      contact: null,
+      invitationUrl: null,
+      delivery: {
+        status: "not_sent",
+        channel: "none",
+        errorCode: "email_fallback_required",
+      },
+    };
+  }
+
+  const existing = await findExistingContactForOwner(db, ownerId, email, phone, matchedUserId);
+  if (existing?.status === "accepted") {
+    throw new Error("This Trusted Circle contact is already linked and active.");
+  }
+
+  // Phone numbers are saved as unverified contact metadata only.
+  const phoneVerificationStatus = phone ? "unverified" : "not_provided";
+  const nextStatus = matchedUserId ? "pending" : "invited";
+  const invitationChannel = matchedUserId ? "in_app_request" : "email_invitation";
+
   let contactId: string;
-  if (existingResult.data?.id) {
-    if (existingResult.data.status === "accepted") throw new Error("A trusted contact with this phone number already exists.");
-    const restored = await db.from("trusted_contacts").update({ name, relationship, status: "pending", revoked_at: null, phone_verified_at: null, accepted_at: null, recipient_user_id: null, linked_at: null, updated_at: new Date().toISOString() }).eq("id", existingResult.data.id).eq("owner_id", ownerId).select("id").single();
-    if (restored.error || !restored.data?.id) throw new Error("The trusted contact could not be restored.");
+  if (existing?.id) {
+    const restored = await db
+      .from("trusted_contacts")
+      .update({
+        name,
+        relationship,
+        email,
+        phone_e164: phone,
+        status: nextStatus,
+        invitation_channel: invitationChannel,
+        phone_verification_status: phoneVerificationStatus,
+        phone_verified_at: null,
+        revoked_at: null,
+        accepted_at: null,
+        recipient_user_id: matchedUserId,
+        linked_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id)
+      .eq("owner_id", ownerId)
+      .select("id")
+      .single();
+    if (restored.error || !restored.data?.id) throw new Error("The trusted contact could not be updated.");
     contactId = String(restored.data.id);
   } else {
-    const created = await db.from("trusted_contacts").insert({ owner_id: ownerId, name, relationship, phone_e164: phone, status: "pending" }).select("id").single();
+    const created = await db
+      .from("trusted_contacts")
+      .insert({
+        owner_id: ownerId,
+        name,
+        relationship,
+        email,
+        phone_e164: phone,
+        status: nextStatus,
+        invitation_channel: invitationChannel,
+        phone_verification_status: phoneVerificationStatus,
+        phone_verified_at: null,
+        recipient_user_id: matchedUserId,
+        linked_at: null,
+      })
+      .select("id")
+      .single();
     if (created.error || !created.data?.id) throw new Error("The trusted contact could not be created.");
     contactId = String(created.data.id);
   }
 
-  await db.from("trusted_contact_invitations").update({ expires_at: new Date().toISOString() }).eq("contact_id", contactId).is("accepted_at", null).gt("expires_at", new Date().toISOString());
+  // Expire any previous unaccepted invitations for this contact.
+  await db
+    .from("trusted_contact_invitations")
+    .update({ revoked_at: new Date().toISOString(), expires_at: new Date().toISOString() })
+    .eq("contact_id", contactId)
+    .is("accepted_at", null);
+
   const token = randomBase64Url(32);
   const internalVerifier = randomBase64Url(24);
-  const invitation = await db.from("trusted_contact_invitations").insert({
-    contact_id: contactId,
-    owner_id: ownerId,
-    token_hash: await hashOpaqueValue(token),
-    verification_code_hash: await hashOpaqueValue(internalVerifier),
-    expires_at: new Date(Date.now() + INVITATION_TTL_HOURS * 60 * 60 * 1000).toISOString(),
-    delivery_status: "queued",
-  }).select("id,expires_at").single();
+  const expiresAt = new Date(Date.now() + INVITATION_TTL_HOURS * 60 * 60 * 1000).toISOString();
+  const redirectResolution = resolveInvitationRedirectUrl(token);
+  const invitationUrl = redirectResolution.url;
+
+  const invitation = await db
+    .from("trusted_contact_invitations")
+    .insert({
+      contact_id: contactId,
+      owner_id: ownerId,
+      token_hash: await hashOpaqueValue(token),
+      verification_code_hash: await hashOpaqueValue(internalVerifier),
+      invited_email: email,
+      intended_recipient_id: matchedUserId,
+      expires_at: expiresAt,
+      delivery_status: matchedUserId ? "in_app_pending" : "queued",
+    })
+    .select("id,expires_at")
+    .single();
   if (invitation.error || !invitation.data?.id) throw new Error("The trusted contact invitation could not be created.");
 
-  const inviteBase = Deno.env.get("ZENOM_TRUSTED_CIRCLE_INVITE_URL")?.trim() || Deno.env.get("ZENOM_WEB_ORIGIN")?.trim() || "";
-  const invitationUrl = inviteBase
-    ? `${inviteBase.replace(/[#?].*$/, "").replace(/\/$/, "")}/#invite?token=${encodeURIComponent(token)}`
-    : null;
-  await db.from("trusted_contact_invitations").update({
-    delivery_status: "queued",
-    provider_message_id: null,
-    last_error_code: "manual_share_required",
-    last_sent_at: null,
-  }).eq("id", invitation.data.id);
+  if (matchedUserId) {
+    const contacts = await loadContacts(db, ownerId);
+    const contact = contacts.find((item) => item.id === contactId);
+    return {
+      status: "in_app_request_created",
+      matchType: lookup.matchType || "email",
+      message: "Pending in-app Trusted Circle request created. The recipient must sign in to their own Zenom account and explicitly accept the request before notifications become active.",
+      contact: contact
+        ? contactProjection(contact, {
+            expires_at: invitation.data.expires_at,
+            delivery_status: "in_app_pending",
+            invitation_url: null,
+            last_sent_at: null,
+          })
+        : null,
+      invitationUrl: null,
+      delivery: {
+        status: "in_app_pending",
+        channel: "in_app",
+        errorCode: null,
+      },
+    };
+  }
+
+  const emailDelivery = await sendTrustedCircleInvitationEmail({
+    to: email!,
+    recipientName: name,
+    invitationUrl,
+    expiresAt,
+    supabaseAuthInvite: async (targetEmail, redirectTo) => {
+      const invited = await db.auth.admin.inviteUserByEmail(targetEmail, { redirectTo });
+      if (invited.error) return { error: invited.error.code || "supabase_auth_invite_failed" };
+      return { messageId: invited.data?.user?.id || null };
+    },
+  });
+
+  await db
+    .from("trusted_contact_invitations")
+    .update({
+      delivery_status: emailDelivery.status,
+      provider_message_id: emailDelivery.providerMessageId,
+      last_error_code: emailDelivery.errorCode,
+      last_sent_at: emailDelivery.status === "sent" ? new Date().toISOString() : null,
+    })
+    .eq("id", invitation.data.id);
+
   const contacts = await loadContacts(db, ownerId);
   const contact = contacts.find((item) => item.id === contactId);
   return {
-    contact: contact ? contactProjection(contact, { expires_at: invitation.data.expires_at, delivery_status: "queued", invitation_url: invitationUrl, last_sent_at: null }) : null,
+    status: emailDelivery.status === "sent" ? "invitation_email_sent" : "invitation_recorded",
+    message: emailDelivery.message,
+    contact: contact
+      ? contactProjection(contact, {
+          expires_at: invitation.data.expires_at,
+          delivery_status: emailDelivery.status,
+          invitation_url: invitationUrl,
+          last_sent_at: emailDelivery.status === "sent" ? new Date().toISOString() : null,
+          last_error_code: emailDelivery.errorCode,
+        })
+      : null,
     invitationUrl,
-    delivery: { status: "queued", errorCode: "manual_share_required" },
+    delivery: {
+      status: emailDelivery.status,
+      channel: "email",
+      errorCode: emailDelivery.errorCode,
+      message: emailDelivery.message,
+    },
   };
 }
 
-async function revokeContact(db: Database, ownerId: string, body: Body) {
+async function revokeContact(db: Database, context: AuthenticatedContext, body: Body) {
+  const ownerId = context.userId;
   const id = stringValue(body, "contactId", 80);
-  const result = await db.from("trusted_contacts").update({ status: "revoked", revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", id).eq("owner_id", ownerId).select("id").maybeSingle();
+  const nowIso = new Date().toISOString();
+  const result = await db
+    .from("trusted_contacts")
+    .update({
+      status: "revoked",
+      recipient_user_id: null,
+      linked_at: null,
+      revoked_at: nowIso,
+      updated_at: nowIso,
+    })
+    .eq("id", id)
+    .eq("owner_id", ownerId)
+    .select("id")
+    .maybeSingle();
   if (result.error || !result.data?.id) throw new Error("The trusted contact could not be revoked.");
-  return securityStatus(db, ownerId);
+  await db
+    .from("trusted_contact_invitations")
+    .update({ revoked_at: nowIso, expires_at: nowIso })
+    .eq("contact_id", id)
+    .is("accepted_at", null);
+  return securityStatus(db, ownerId, context.userEmail, context.emailVerified);
 }
 
-async function acceptInvitation(db: Database, body: Body, recipientUserId: string) {
+function mapAcceptanceError(status: unknown): never {
+  if (status === "email_mismatch") {
+    throw new Error("This invitation was issued for a different email address and cannot be linked to your current signed-in account.");
+  }
+  if (status === "recipient_mismatch") {
+    throw new Error("This Trusted Circle request belongs to a different Zenom account.");
+  }
+  if (status === "unverified_email") {
+    throw new Error("Verify your Zenom account email address before accepting a Trusted Circle invitation.");
+  }
+  throw new Error("This invitation is expired, revoked, already linked, or unavailable.");
+}
+
+async function acceptInvitation(db: Database, body: Body, context: AuthenticatedContext) {
   const token = stringValue(body, "token", 500);
+  await enforceRateLimit(db, context.userId, "accept_invitation", "15 minutes", 10);
   const result = await db.rpc("zenom_link_trusted_invitation", {
     p_token_hash: await hashOpaqueValue(token),
-    p_recipient_user_id: recipientUserId,
+    p_recipient_user_id: context.userId,
+    p_recipient_email: context.userEmail,
+    p_email_verified: context.emailVerified,
   });
   if (result.error) throw new Error("The invitation could not be linked to this Zenom account.");
   const status = result.data && typeof result.data === "object" ? (result.data as { status?: unknown }).status : null;
-  if (status === "accepted") return { status: "accepted", message: "Your Zenom account is now linked to this Trusted Circle invitation." };
-  throw new Error("This invitation is expired, revoked, already linked, or unavailable.");
+  if (status === "accepted") {
+    return {
+      status: "accepted",
+      message: "Your Zenom account is now linked to this Trusted Circle invitation.",
+    };
+  }
+  mapAcceptanceError(status);
+}
+
+async function acceptRequest(db: Database, body: Body, context: AuthenticatedContext) {
+  const contactId = stringValue(body, "contactId", 80);
+  await enforceRateLimit(db, context.userId, "accept_invitation", "15 minutes", 10);
+  const result = await db.rpc("zenom_accept_trusted_request", {
+    p_contact_id: contactId,
+    p_recipient_user_id: context.userId,
+  });
+  if (result.error) throw new Error("The Trusted Circle request could not be accepted.");
+  const status = result.data && typeof result.data === "object" ? (result.data as { status?: unknown }).status : null;
+  if (status === "accepted") {
+    return {
+      status: "accepted",
+      message: "Trusted Circle request accepted. You will receive event-specific in-app emergency notifications for this contact.",
+      ...(await securityStatus(db, context.userId, context.userEmail, context.emailVerified)),
+    };
+  }
+  mapAcceptanceError(status);
+}
+
+async function declineRequest(db: Database, body: Body, context: AuthenticatedContext) {
+  const contactId = stringValue(body, "contactId", 80);
+  const result = await db.rpc("zenom_decline_trusted_request", {
+    p_contact_id: contactId,
+    p_recipient_user_id: context.userId,
+  });
+  if (result.error) throw new Error("The Trusted Circle request could not be declined.");
+  return {
+    status: "declined",
+    message: "Trusted Circle request declined.",
+    ...(await securityStatus(db, context.userId, context.userEmail, context.emailVerified)),
+  };
 }
 
 async function verifyPin(db: Database, ownerId: string, body: Body) {
@@ -275,35 +709,31 @@ async function verifyPin(db: Database, ownerId: string, body: Body) {
   assertSixDigitPin(pin, "PIN");
   const profile = await loadProfile(db, ownerId);
   if (!profile) return { status: "setup_required", setupComplete: false };
-  const contacts = await loadContacts(db, ownerId);
-  if (!contacts.some((contact) => contact.status === "accepted" && Boolean(contact.recipient_user_id && contact.linked_at))) {
-    return { status: "setup_required", setupComplete: false };
-  }
   const candidateHash = await derivePinHash(pin, profile.pin_salt, profile.pin_iterations);
   const result = await db.rpc("zenom_record_app_pin_attempt", { p_owner_id: ownerId, p_candidate_hash: candidateHash });
   if (result.error || !result.data || typeof result.data !== "object") throw new Error("PIN verification is unavailable.");
-  const data = result.data as { status?: string; triggeredEmergency?: boolean; eventId?: string; referenceCode?: string };
-  if (data.eventId) await processNotificationJobs(db, { ownerId, eventId: data.eventId });
+  const data = result.data as { status?: string; triggeredEmergency?: boolean; eventId?: string; alertStatus?: string; referenceCode?: string };
+  let notifiedRecipientCount = 0;
+  if (data.eventId) {
+    const summary = await processNotificationJobs(db, { ownerId, eventId: data.eventId });
+    notifiedRecipientCount = summary.created;
+  }
   let appUnlockToken: string | null = null;
   if (data.status === "success") {
-    appUnlockToken = randomBase64Url(32);
-    const issued = await db.from("zenom_app_unlock_sessions").insert({
-      owner_id: ownerId,
-      token_hash: await hashOpaqueValue(appUnlockToken),
-      expires_at: new Date(Date.now() + APP_UNLOCK_TTL_MINUTES * 60 * 1000).toISOString(),
-    });
-    if (issued.error) throw new Error("App unlock could not be issued.");
+    appUnlockToken = await issueAppUnlockToken(db, ownerId);
   }
   return {
     status: data.status || "failed",
     locked: data.status === "lockout" || data.status === "locked",
     eventId: data.eventId || null,
+    alertStatus: data.eventId ? (notifiedRecipientCount > 0 ? "sent" : (data.alertStatus || "no_eligible_contacts")) : null,
+    notifiedRecipientCount,
     setupComplete: true,
     appUnlockToken,
   };
 }
 
-async function lockApp(db: Database, ownerId: string, appUnlockToken: string) {
+async function lockApp(db: Database, _ownerId: string, appUnlockToken: string) {
   if (!appUnlockToken) return { status: "locked" };
   const result = await db.rpc("zenom_revoke_app_unlock_session", { p_token_hash: await hashOpaqueValue(appUnlockToken) });
   if (result.error) throw new Error("The app lock could not be applied.");
@@ -354,7 +784,7 @@ async function updateEmergencyLocation(db: Database, ownerId: string, body: Body
   return { status: "available", capturedAt: new Date(requestedCapturedAt).toISOString(), stale };
 }
 
-async function askSupport(db: Database, ownerId: string, body: Body) {
+async function askSupport(_db: Database, _ownerId: string, _body: Body) {
   throw new Error("External support delivery is not available in the in-app-only notification mode.");
 }
 
@@ -365,23 +795,35 @@ async function triggerManualEmergency(db: Database, ownerId: string, body: Body)
     p_idempotency_key: idempotencyKey,
   });
   if (result.error || !result.data || typeof result.data !== "object") throw new Error("The emergency event could not be created.");
-  if ((result.data as { eventId?: unknown }).eventId) await processNotificationJobs(db, { ownerId, eventId: String((result.data as { eventId: string }).eventId) });
-  return result.data;
+  const data = result.data as { status?: string; eventId?: string; alertStatus?: string; created?: boolean };
+  let notifiedRecipientCount = 0;
+  if (data.eventId) {
+    const summary = await processNotificationJobs(db, { ownerId, eventId: String(data.eventId) });
+    notifiedRecipientCount = summary.created;
+  }
+  return {
+    ...data,
+    alertStatus: notifiedRecipientCount > 0 ? "sent" : (data.alertStatus || "no_eligible_contacts"),
+    notifiedRecipientCount,
+  };
 }
 
-async function handleOwnerAction(ownerId: string, body: Body, appUnlockToken: string) {
+async function handleOwnerAction(context: AuthenticatedContext, body: Body) {
   const db = serviceClient();
+  const ownerId = context.userId;
   switch (body.action) {
     case "status":
-      return securityStatus(db, ownerId);
+      return securityStatus(db, ownerId, context.userEmail, context.emailVerified);
     case "setup_pin":
-      return setupPin(db, ownerId, body);
+      return setupPin(db, context, body);
     case "set_location_consent":
-      return setLocationConsent(db, ownerId, body);
+      return setLocationConsent(db, context, body);
+    case "set_discovery_preferences":
+      return setDiscoveryPreferences(db, context, body);
     case "invite_contact":
-      return inviteContact(db, ownerId, body);
+      return inviteContact(db, context, body);
     case "revoke_contact":
-      return revokeContact(db, ownerId, body);
+      return revokeContact(db, context, body);
     case "verify_pin":
       return verifyPin(db, ownerId, body);
     case "update_emergency_location":
@@ -391,7 +833,7 @@ async function handleOwnerAction(ownerId: string, body: Body, appUnlockToken: st
     case "ask_support":
       return askSupport(db, ownerId, body);
     case "lock":
-      return lockApp(db, ownerId, appUnlockToken);
+      return lockApp(db, ownerId, context.appUnlockToken);
     default:
       throw new Error("Security action is not supported.");
   }
@@ -402,14 +844,21 @@ Deno.serve(async (request) => {
   try {
     if (request.method !== "POST") return json({ error: "POST required." }, 405);
     const body = await request.json() as Body;
-    const requiresUnlock = !["accept_invitation", "update_emergency_location"].includes(String(body.action))
-      && body.action !== "setup_pin"
-      && body.action !== "invite_contact"
-      && body.action !== "status"
-      && body.action !== "verify_pin";
-    const { userId, appUnlockToken } = await authenticatedContext(request, { requireAppUnlock: requiresUnlock });
-    if (body.action === "accept_invitation") return json(await acceptInvitation(serviceClient(), body, userId));
-    return json(await handleOwnerAction(userId, body, appUnlockToken));
+    const action = String(body.action || "");
+    const requiresUnlock = ![
+      "accept_invitation",
+      "accept_request",
+      "decline_request",
+      "update_emergency_location",
+      "setup_pin",
+      "status",
+      "verify_pin",
+    ].includes(action);
+    const context = await authenticatedContext(request, { requireAppUnlock: requiresUnlock });
+    if (action === "accept_invitation") return json(await acceptInvitation(serviceClient(), body, context));
+    if (action === "accept_request") return json(await acceptRequest(serviceClient(), body, context));
+    if (action === "decline_request") return json(await declineRequest(serviceClient(), body, context));
+    return json(await handleOwnerAction(context, body));
   } catch (error) {
     return errorResponse(error);
   }
