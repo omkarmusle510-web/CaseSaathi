@@ -13,6 +13,7 @@ import {
   getSecurityStatus,
   inviteTrustedContact,
   lockApp,
+  triggerEmergency,
   loadWorkspace,
   reconcileEvidence,
   revokeTrustedContact,
@@ -32,9 +33,16 @@ import {
   TrustedCircleView,
   TrustedInvitationAcceptView,
 } from "./security.jsx";
+import {
+  InboxView,
+  NotificationPreferencesPanel,
+  NotificationUnreadSync,
+  getInvitationTokenFromLocation,
+} from "./notifications.jsx";
 
 const PRIMARY_VIEWS = [
   { id: "dashboard", label: "Dashboard" },
+  { id: "inbox", label: "Inbox" },
   { id: "evidence", label: "Evidence Vault" },
   { id: "timeline", label: "02 — Incident Timeline" },
   { id: "safepath", label: "Zenom SafePath" },
@@ -93,8 +101,7 @@ function getInitialView() {
 }
 
 function getInvitationToken() {
-  if (typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get("token") || "";
+  return getInvitationTokenFromLocation();
 }
 
 function formatDate(value, fallback = "Date not confirmed") {
@@ -203,9 +210,9 @@ function AuthPanel({ session, onSession, onNotice, loading }) {
   );
 }
 
-function Navigation({ activeView, onNavigate, isAdmin, workspace }) {
+function Navigation({ activeView, onNavigate, onEmergency, isAdmin, workspace, unreadCount = 0 }) {
   const evidenceCount = workspace?.evidence?.filter((item) => item.storage_status !== "deleted").length || 0;
-  const iconFor = (view) => view.id === "dashboard" ? "grid" : view.id === "evidence" ? "folder" : view.id === "timeline" ? "clock" : view.id === "safepath" ? "shield" : view.id === "trusted-circle" ? "user" : "file";
+  const iconFor = (view) => view.id === "dashboard" ? "grid" : view.id === "inbox" ? "activity" : view.id === "evidence" ? "folder" : view.id === "timeline" ? "clock" : view.id === "safepath" ? "shield" : view.id === "trusted-circle" ? "user" : "file";
   const mobileLabel = (view) => view.id === "timeline" ? "Timeline" : view.id === "safepath" ? "SafePath" : view.id === "complaint" ? "Complaint" : view.label;
   return (
     <>
@@ -216,23 +223,33 @@ function Navigation({ activeView, onNavigate, isAdmin, workspace }) {
         </button>
         <div className="workspace-label">PRIVATE WORKSPACE</div>
         <nav className="primary-nav" aria-label="Primary navigation">
-          {PRIMARY_VIEWS.map((view) => (
-            <button className={`nav-link ${activeView === view.id ? "active" : ""}`} key={view.id} type="button" aria-current={activeView === view.id ? "page" : undefined} onClick={() => onNavigate(view.id)}><span className="nav-icon"><Icon name={iconFor(view)} size={18} /></span><span>{view.label}</span>{view.id === "evidence" && evidenceCount ? <span className="nav-count">{evidenceCount}</span> : null}</button>
+           {PRIMARY_VIEWS.map((view) => (
+             <button className={`nav-link ${activeView === view.id ? "active" : ""}`} key={view.id} type="button" aria-current={activeView === view.id ? "page" : undefined} onClick={() => onNavigate(view.id)}><span className="nav-icon"><Icon name={iconFor(view)} size={18} /></span><span>{view.label}</span>{view.id === "evidence" && evidenceCount ? <span className="nav-count">{evidenceCount}</span> : null}{view.id === "inbox" && unreadCount ? <span className="nav-count">{unreadCount}</span> : null}</button>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="privacy-note"><span className="privacy-dot" /><span><strong>Private by default</strong><small>{supabaseConfigured ? "Protected workspace" : "Configuration required"}</small></span></div>
-           <button className={`nav-link settings-link ${activeView === "privacy" ? "active" : ""}`} type="button" onClick={() => onNavigate("privacy")}><span className="nav-icon"><Icon name="settings" size={18} /></span><span>Settings &amp; privacy</span></button>
+         <div className="sidebar-bottom">
+           <div className="privacy-note"><span className="privacy-dot" /><span><strong>Private by default</strong><small>{supabaseConfigured ? "Protected workspace" : "Configuration required"}</small></span></div>
+           <button className="nav-link emergency-nav-link" type="button" onClick={onEmergency}><span className="nav-icon"><Icon name="alert" size={18} /></span><span>Emergency Button</span></button>
+            <button className={`nav-link settings-link ${activeView === "privacy" ? "active" : ""}`} type="button" onClick={() => onNavigate("privacy")}><span className="nav-icon"><Icon name="settings" size={18} /></span><span>Settings &amp; privacy</span></button>
            <button className={`nav-link settings-link ${activeView === "trusted-circle" ? "active" : ""}`} type="button" onClick={() => onNavigate("trusted-circle")}><span className="nav-icon"><Icon name="user" size={18} /></span><span>Trusted Circle</span></button>
           {isAdmin ? <button className={`nav-link admin-shortcut ${activeView === "storage-admin" ? "active" : ""}`} type="button" onClick={() => onNavigate("storage-admin")}><span className="nav-icon"><Icon name="shield" size={18} /></span><span>Admin preview</span><span className="tiny-demo">ADMIN</span></button> : null}
         </div>
       </aside>
-      <div className="mobile-topbar"><button className="brand" type="button" onClick={() => onNavigate("dashboard")} aria-label="Zenom dashboard"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></button><button className="icon-button" type="button" aria-label="Open settings" title="Open settings" onClick={() => onNavigate("privacy")}><Icon name="settings" size={17} /></button></div>
+       <div className="mobile-topbar"><button className="brand" type="button" onClick={() => onNavigate("dashboard")} aria-label="Zenom dashboard"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></button><div><button className="icon-button emergency-icon-button" type="button" aria-label="Emergency Button" title="Emergency Button" onClick={onEmergency}><Icon name="alert" size={17} /></button><button className="icon-button" type="button" aria-label="Open settings" title="Open settings" onClick={() => onNavigate("privacy")}><Icon name="settings" size={17} /></button></div></div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {PRIMARY_VIEWS.map((view) => <button className={activeView === view.id ? "active" : ""} type="button" key={view.id} onClick={() => onNavigate(view.id)}><span><Icon name={iconFor(view)} size={17} /></span><small>{mobileLabel(view)}</small></button>)}
       </nav>
     </>
   );
+}
+
+function EmergencyConfirmation({ busy, onCancel, onConfirm }) {
+  return <div className="modal-backdrop"><section className="modal emergency-confirmation" role="dialog" aria-modal="true" aria-labelledby="emergency-confirmation-title"><div className="modal-head"><div><p className="eyebrow">SAFETY ACTION</p><h2 id="emergency-confirmation-title">Trigger an emergency event?</h2></div><button className="icon-button" type="button" aria-label="Cancel" onClick={onCancel} disabled={busy}>×</button></div><p>This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, notify eligible linked Trusted Circle members inside Zenom, and lock this app.</p><p><strong>Location is not continuously tracked.</strong> If no fresh fix is available, Zenom records the location as unavailable or uses only a timestamped snapshot still within the short freshness window.</p><div className="modal-actions"><button className="button secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button><button className="button danger" type="button" onClick={onConfirm} disabled={busy}>{busy ? "Activating…" : "Confirm Emergency"}</button></div></section></div>;
+}
+
+function RecipientInboxView({ session, onSession }) {
+  const accountKey = `${session?.user?.id || ""}:${session?.access_token || ""}`;
+  return <div className="lock-screen"><div className="neutral-page recipient-inbox-page"><div className="recipient-inbox-header"><div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div><AuthPanel session={session} loading={false} onSession={onSession} onNotice={() => undefined} /></div><NotificationUnreadSync canOperate accountKey={accountKey} onUnreadCountChange={() => undefined} /><InboxView canOperate accountKey={accountKey} /><p className="microcopy">This recipient view contains only event-specific Trusted Circle notifications. It does not grant access to the owner's workspace.</p></div></div>;
 }
 
 function CaseContextBar({ cases, selectedCaseId, onSelectCase, selectedCase, onNavigate }) {
@@ -726,8 +743,10 @@ export default function App() {
   const [securityBusy, setSecurityBusy] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [lockError, setLockError] = useState("");
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [discreetMode, setDiscreetMode] = useState(false);
   const [quickExit, setQuickExit] = useState(false);
+  const [showEmergencyConfirm, setShowEmergencyConfirm] = useState(false);
 
   const selectedCase = workspace.cases.find((item) => item.id === selectedCaseId) || workspace.cases[0] || null;
   const effectiveCaseId = selectedCase?.id || "";
@@ -761,6 +780,7 @@ export default function App() {
       setWorkspaceState({ status: "idle", error: null });
       setStorageStatus(null);
       setStorageState({ status: "idle", error: null });
+      setUnreadNotificationCount(0);
     } else if (changed) {
       clearAppUnlockToken();
       setUnlocked(false);
@@ -770,6 +790,7 @@ export default function App() {
       setWorkspaceState({ status: "idle", error: null });
       setStorageStatus(null);
       setStorageState({ status: "idle", error: null });
+      setUnreadNotificationCount(0);
     }
   }
 
@@ -888,12 +909,29 @@ export default function App() {
   async function handleLocationConsent(enabled) {
     setSecurityBusy(true);
     try {
+      if (enabled && navigator.geolocation) {
+        await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(() => resolve(), () => reject(new Error("Location permission was not granted.")), { enableHighAccuracy: false, maximumAge: 0, timeout: 10_000 }));
+      }
       const data = await setLocationConsent(enabled);
       setSecurityState({ status: "ready", data, error: null });
     } catch (error) {
       setNotice({ type: "error", message: error.message || "Location consent could not be saved." });
     } finally {
       setSecurityBusy(false);
+    }
+  }
+
+  async function captureLastKnownLocation(eventId) {
+    try {
+      const raw = window.localStorage.getItem("zenom:lastEmergencyLocation");
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      const capturedAt = Date.parse(saved.capturedAt);
+      if (!Number.isFinite(capturedAt) || Date.now() - capturedAt > 15 * 60 * 1000) return false;
+      await updateEmergencyLocation({ eventId, status: "available", latitude: saved.latitude, longitude: saved.longitude, accuracyMeters: saved.accuracyMeters, capturedAt: saved.capturedAt, stale: true });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -934,20 +972,44 @@ export default function App() {
     await new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          updateEmergencyLocation({
-            eventId,
-            status: "available",
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracyMeters: position.coords.accuracy,
-          }).catch(() => undefined).finally(resolve);
-        },
-        () => {
-          updateEmergencyLocation({ eventId, status: "unavailable" }).catch(() => undefined).finally(resolve);
+            const capturedAt = new Date().toISOString();
+            window.localStorage.setItem("zenom:lastEmergencyLocation", JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMeters: position.coords.accuracy, capturedAt }));
+            updateEmergencyLocation({
+              eventId,
+              status: "available",
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracyMeters: position.coords.accuracy,
+              capturedAt,
+              stale: false,
+            }).catch(() => undefined).finally(resolve);
+          },
+           () => {
+           captureLastKnownLocation(eventId).then((used) => used || updateEmergencyLocation({ eventId, status: "unavailable" })).catch(() => undefined).finally(resolve);
         },
         { enableHighAccuracy: false, maximumAge: 0, timeout: 10_000 },
       );
     });
+  }
+
+  async function handleEmergencyConfirm() {
+    setSecurityBusy(true);
+    try {
+      const key = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const result = await triggerEmergency(key);
+      setShowEmergencyConfirm(false);
+      clearAppUnlockToken();
+      setUnlocked(false);
+      setWorkspace(EMPTY_WORKSPACE);
+      setWorkspaceState({ status: "idle", error: null });
+      setStorageStatus(null);
+      setUnreadNotificationCount(0);
+      if (result?.eventId) void captureEmergencyLocation(result.eventId);
+    } catch (error) {
+      setNotice({ type: "error", message: error.message || "The emergency event could not be created." });
+    } finally {
+      setSecurityBusy(false);
+    }
   }
 
   async function handleUnlock(pin) {
@@ -979,6 +1041,7 @@ export default function App() {
       setWorkspaceState({ status: "idle", error: null });
       setStorageStatus(null);
       setStorageState({ status: "idle", error: null });
+      setUnreadNotificationCount(0);
     }
   }, [canOperate]);
 
@@ -992,6 +1055,7 @@ export default function App() {
       setWorkspaceState({ status: "idle", error: null });
       setStorageStatus(null);
       setStorageState({ status: "idle", error: null });
+      setUnreadNotificationCount(0);
     };
     const onVisibility = () => { if (document.hidden) lock(); };
     document.addEventListener("visibilitychange", onVisibility);
@@ -1119,6 +1183,10 @@ export default function App() {
     return <SecuritySetupGate security={security} busy={securityBusy} error={securityState.error} onSetupPin={handleSetupPin} onInvite={handleInviteContact} onRefresh={refreshSecurity} />;
   }
 
+  if (session && securityState.status === "ready" && security?.recipientOnly) {
+    return <RecipientInboxView session={session} onSession={handleSession} />;
+  }
+
   if (session && securitySetupComplete && !unlocked) {
     return <AppLockScreen onUnlock={handleUnlock} busy={securityBusy} error={lockError} />;
   }
@@ -1129,7 +1197,8 @@ export default function App() {
 
   return (
     <div className={`app-shell ${discreetMode ? "discreet" : ""}`}>
-      <Navigation activeView={activeView} onNavigate={navigate} isAdmin={isAdmin} workspace={workspace} />
+       <NotificationUnreadSync canOperate={canOperate} accountKey={`${session?.user?.id || ""}:${session?.access_token || ""}`} onUnreadCountChange={setUnreadNotificationCount} />
+       <Navigation activeView={activeView} onNavigate={navigate} onEmergency={() => setShowEmergencyConfirm(true)} isAdmin={isAdmin} workspace={workspace} unreadCount={unreadNotificationCount} />
       <div className="main-area">
         <header className="topbar">
           <div className="breadcrumbs"><span className="breadcrumb-root">Workspace</span><span className="crumb-sep">/</span><span id="currentSection">{activeViewLabel}</span></div>
@@ -1139,17 +1208,19 @@ export default function App() {
         <StatusNotice notice={notice} />
         {setupHint ? <div className="notice info">{setupHint}</div> : null}
         {workspaceState.status === "error" ? <div className="notice warning">Workspace data could not be loaded: {workspaceState.error}. <button className="button quiet" type="button" onClick={refreshWorkspace}>Try again</button></div> : null}
-        {activeView === "dashboard" ? <DashboardView canOperate={canOperate} workspace={workspace} selectedCase={selectedCase} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} onCreateCase={handleCreateCase} onNavigate={navigate} /> : null}
+         {activeView === "dashboard" ? <DashboardView canOperate={canOperate} workspace={workspace} selectedCase={selectedCase} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} onCreateCase={handleCreateCase} onNavigate={navigate} /> : null}
+           {activeView === "inbox" ? <InboxView canOperate={canOperate} accountKey={`${session?.user?.id || ""}:${session?.access_token || ""}`} onUnreadCountChange={setUnreadNotificationCount} /> : null}
          {activeView === "evidence" ? <EvidenceVaultView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} onUpload={handleUpload} onDownload={handleDownload} onDelete={handleDelete} onReconcile={handleReconcile} busy={busy} /> : null}
          {activeView === "timeline" ? <TimelineView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
          {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
          {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
          {activeView === "trusted-circle" ? <TrustedCircleView security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onRefresh={refreshSecurity} /> : null}
-          {activeView === "privacy" ? <><PrivacyView session={session} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
+           {activeView === "privacy" ? <><PrivacyView session={session} /><NotificationPreferencesPanel canOperate={canOperate} accountKey={session?.user?.id || ""} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
         {activeView === "storage-admin" ? <StorageAdminView storageStatus={storageStatus} storageState={storageState} onRefresh={refreshStorageStatus} onConnect={handleConnect} onDisconnect={handleDisconnect} busy={busy} /> : null}
         </main>
-        <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>
-      </div>
-    </div>
+         <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>
+       </div>
+       {showEmergencyConfirm ? <EmergencyConfirmation busy={securityBusy} onCancel={() => setShowEmergencyConfirm(false)} onConfirm={handleEmergencyConfirm} /> : null}
+     </div>
   );
 }

@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'app_shell.dart';
 import 'security_screen.dart';
+import 'notification_screen.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.controller});
@@ -50,10 +51,39 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           return const Scaffold(body: Center(child: LoadingState(message: 'Checking security setup…')));
         }
         if (controller.securityError != null && controller.securityStatus == null) return SecurityUnavailableScreen(controller: controller);
+        if (controller.securityStatus?.recipientOnly == true) return RecipientOnlyScreen(controller: controller);
         if (controller.securityStatus?.setupComplete != true) return SecuritySetupScreen(controller: controller);
         if (!controller.unlocked) return AppLockScreen(controller: controller);
         return AppShell(controller: controller);
       },
+    );
+  }
+}
+
+class RecipientOnlyScreen extends StatefulWidget {
+  const RecipientOnlyScreen({super.key, required this.controller});
+
+  final ZenomController controller;
+
+  @override
+  State<RecipientOnlyScreen> createState() => _RecipientOnlyScreenState();
+}
+
+class _RecipientOnlyScreenState extends State<RecipientOnlyScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.controller.notifications.onUnlock());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Trusted Circle inbox'),
+        actions: <Widget>[IconButton(onPressed: widget.controller.signOut, icon: const Icon(Icons.logout), tooltip: 'Sign out')],
+      ),
+      body: NotificationScreen(controller: widget.controller),
     );
   }
 }

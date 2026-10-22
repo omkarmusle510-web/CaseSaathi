@@ -25,12 +25,26 @@ class SecurityUnavailableScreen extends StatelessWidget {
                   const ZenomLogo(),
                   const SizedBox(height: 44),
                   const Eyebrow('PRIVATE WORKSPACE'),
-                  Text('Security setup unavailable', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.7)),
+                  Text('Security setup unavailable',
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineMedium
+                          ?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.7)),
                   const SizedBox(height: 10),
-                  const Text('Private records stay unavailable until the authenticated security service can be checked.', style: TextStyle(color: ZenomColors.muted, fontSize: 13, height: 1.6)),
+                  const Text(
+                      'Private records stay unavailable until the authenticated security service can be checked.',
+                      style: TextStyle(
+                          color: ZenomColors.muted, fontSize: 13, height: 1.6)),
                   const SizedBox(height: 18),
-                  ZenomNotice(message: controller.securityError ?? 'Security setup could not be checked.', type: NoticeType.error),
-                  OutlinedButton(onPressed: controller.refreshSecurity, child: const Text('Try again')),
+                  ZenomNotice(
+                      message: controller.securityError ??
+                          'Security setup could not be checked.',
+                      type: NoticeType.error),
+                  OutlinedButton(
+                      onPressed: controller.refreshSecurity,
+                      child: const Text('Try again')),
                 ],
               ),
             ),
@@ -57,6 +71,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
   final _relationshipController = TextEditingController();
   final _phoneController = TextEditingController();
   bool _locationConsent = false;
+  String _invitationUrl = '';
 
   @override
   void dispose() {
@@ -71,15 +86,22 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
   Future<void> _setupPin() async {
     final pin = _pinController.text.trim();
     final confirmation = _confirmationController.text.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(pin) || !RegExp(r'^\d{6}$').hasMatch(confirmation)) {
-      widget.controller.setNotice('Use exactly six numeric digits for the PIN and confirmation.', NoticeType.warning);
+    if (!RegExp(r'^\d{6}$').hasMatch(pin) ||
+        !RegExp(r'^\d{6}$').hasMatch(confirmation)) {
+      widget.controller.setNotice(
+          'Use exactly six numeric digits for the PIN and confirmation.',
+          NoticeType.warning);
       return;
     }
     if (pin != confirmation) {
-      widget.controller.setNotice('PIN confirmation does not match.', NoticeType.warning);
+      widget.controller
+          .setNotice('PIN confirmation does not match.', NoticeType.warning);
       return;
     }
-    final saved = await widget.controller.setupAppPin(pin: pin, confirmation: confirmation, locationConsent: _locationConsent);
+    final saved = await widget.controller.setupAppPin(
+        pin: pin,
+        confirmation: confirmation,
+        locationConsent: _locationConsent);
     if (saved) {
       _pinController.clear();
       _confirmationController.clear();
@@ -87,8 +109,11 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
   }
 
   Future<void> _invite() async {
-    if (_nameController.text.trim().isEmpty || _phoneController.text.trim().isEmpty) {
-      widget.controller.setNotice('Enter a name and an international phone number.', NoticeType.warning);
+    if (_nameController.text.trim().isEmpty ||
+        _phoneController.text.trim().isEmpty) {
+      widget.controller.setNotice(
+          'Enter a name and an international phone number.',
+          NoticeType.warning);
       return;
     }
     final result = await widget.controller.inviteTrustedContact(
@@ -96,11 +121,12 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
       relationship: _relationshipController.text,
       phone: _phoneController.text,
     );
-    final status = stringValue(mapValue(result?['delivery'])['status']);
-    if (status == 'sent') {
+    final invitationUrl = stringValue(result?['invitationUrl']);
+    if (invitationUrl.isNotEmpty) {
       _nameController.clear();
       _relationshipController.clear();
       _phoneController.clear();
+      setState(() => _invitationUrl = invitationUrl);
     }
   }
 
@@ -125,11 +151,23 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                       const ZenomLogo(),
                       const SizedBox(height: 42),
                       const Eyebrow('PRIVATE WORKSPACE / REQUIRED SETUP'),
-                      Text('Set up your safety boundary.', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.8)),
+                      Text('Set up your safety boundary.',
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.8)),
                       const SizedBox(height: 10),
-                      const Text('Before private records can load, create a six-digit app PIN and invite at least one trusted contact who accepts and verifies their phone number.', style: TextStyle(color: ZenomColors.muted, fontSize: 13, height: 1.6)),
+                      const Text(
+                           'Before private records can load, create a six-digit app PIN and link at least one Trusted Circle member to their own authenticated Zenom account.',
+                          style: TextStyle(
+                              color: ZenomColors.muted,
+                              fontSize: 13,
+                              height: 1.6)),
                       const SizedBox(height: 20),
-                      if (widget.controller.notice case final notice?) ZenomNotice(message: notice.message, type: notice.type),
+                      if (widget.controller.notice case final notice?)
+                        ZenomNotice(message: notice.message, type: notice.type),
                       if (!pinConfigured)
                         ZenomPanel(
                           eyebrow: '01 / APP LOCK',
@@ -137,18 +175,61 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('The PIN is independent from your Supabase magic-link session and is checked by a server-side salted verifier.', style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+                              const Text(
+                                  'The PIN is independent from your Supabase magic-link session and is checked by a server-side salted verifier.',
+                                  style: TextStyle(
+                                      color: ZenomColors.muted,
+                                      fontSize: 11,
+                                      height: 1.5)),
                               const SizedBox(height: 17),
-                              Row(children: <Widget>[Expanded(child: FieldLabel(label: 'Six-digit PIN', child: TextField(controller: _pinController, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(counterText: '')))), const SizedBox(width: 12), Expanded(child: FieldLabel(label: 'Confirm PIN', child: TextField(controller: _confirmationController, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(counterText: ''))))]),
+                              Row(children: <Widget>[
+                                Expanded(
+                                    child: FieldLabel(
+                                        label: 'Six-digit PIN',
+                                        child: TextField(
+                                            controller: _pinController,
+                                            obscureText: true,
+                                            keyboardType: TextInputType.number,
+                                            maxLength: 6,
+                                            decoration: const InputDecoration(
+                                                counterText: '')))),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                    child: FieldLabel(
+                                        label: 'Confirm PIN',
+                                        child: TextField(
+                                            controller: _confirmationController,
+                                            obscureText: true,
+                                            keyboardType: TextInputType.number,
+                                            maxLength: 6,
+                                            decoration: const InputDecoration(
+                                                counterText: ''))))
+                              ]),
                               CheckboxListTile(
                                 contentPadding: EdgeInsets.zero,
                                 value: _locationConsent,
-                                onChanged: (value) => setState(() => _locationConsent = value == true),
-                                title: const Text('Allow a one-time location request if an app-lock emergency occurs.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                                subtitle: const Text('No continuous tracking is used. Location is requested only at the emergency moment and is marked unavailable when no fix or permission exists.', style: TextStyle(color: ZenomColors.muted, fontSize: 10, height: 1.45)),
+                                onChanged: (value) => setState(
+                                    () => _locationConsent = value == true),
+                                title: const Text(
+                                    'Allow a one-time location snapshot if an app-lock emergency occurs.',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700)),
+                                subtitle: const Text(
+                                    'No continuous tracking is used. The operating-system permission prompt appears during this explicit setup action; an emergency never asks for new permission and is marked unavailable when no prior permission or fix exists.',
+                                    style: TextStyle(
+                                        color: ZenomColors.muted,
+                                        fontSize: 10,
+                                        height: 1.45)),
                               ),
                               const SizedBox(height: 8),
-                              ElevatedButton(onPressed: widget.controller.securityBusy ? null : _setupPin, child: Text(widget.controller.securityBusy ? 'Saving…' : 'Save PIN and continue')),
+                              ElevatedButton(
+                                  onPressed: widget.controller.securityBusy
+                                      ? null
+                                      : _setupPin,
+                                  child: Text(widget.controller.securityBusy
+                                      ? 'Saving…'
+                                      : 'Save PIN and continue')),
                             ],
                           ),
                         )
@@ -156,28 +237,88 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                         ZenomPanel(
                           eyebrow: '02 / TRUSTED CIRCLE',
                           title: 'Invite at least one trusted contact',
-                          trailing: IconButton(onPressed: widget.controller.securityBusy ? null : widget.controller.refreshSecurity, icon: const Icon(Icons.refresh, size: 19), tooltip: 'Refresh'),
+                          trailing: IconButton(
+                              onPressed: widget.controller.securityBusy
+                                  ? null
+                                  : widget.controller.refreshSecurity,
+                              icon: const Icon(Icons.refresh, size: 19),
+                              tooltip: 'Refresh'),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('Only accepted, phone-verified contacts can receive a narrow emergency check-in. They never receive account or Evidence Vault access.', style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+                              const Text(
+                                   'Only contacts who accept the private invitation with their own authenticated Zenom account can receive in-app emergency notifications. They never receive account or Evidence Vault access.',
+                                  style: TextStyle(
+                                      color: ZenomColors.muted,
+                                      fontSize: 11,
+                                      height: 1.5)),
                               const SizedBox(height: 17),
-                              FieldLabel(label: 'Name', child: TextField(controller: _nameController)),
-                              FieldLabel(label: 'Relationship (optional)', child: TextField(controller: _relationshipController)),
-                              FieldLabel(label: 'Phone number', hint: 'Use international format, for example +919876543210.', child: TextField(controller: _phoneController, keyboardType: TextInputType.phone)),
-                              ElevatedButton(onPressed: widget.controller.securityBusy ? null : _invite, child: Text(widget.controller.securityBusy ? 'Sending…' : 'Send invitation')),
+                              FieldLabel(
+                                  label: 'Name',
+                                  child:
+                                      TextField(controller: _nameController)),
+                              FieldLabel(
+                                  label: 'Relationship (optional)',
+                                  child: TextField(
+                                      controller: _relationshipController)),
+                              FieldLabel(
+                                  label: 'Phone number',
+                                  hint:
+                                      'Use international format, for example +919876543210.',
+                                  child: TextField(
+                                      controller: _phoneController,
+                                      keyboardType: TextInputType.phone)),
+                              ElevatedButton(
+                                  onPressed: widget.controller.securityBusy
+                                      ? null
+                                      : _invite,
+                                  child: Text(widget.controller.securityBusy
+                                       ? 'Creating…'
+                                    : 'Create invitation')),
+                              if (_invitationUrl.isNotEmpty) ...<Widget>[
+                                const SizedBox(height: 10),
+                                const Text('Private invitation link', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                SelectableText(_invitationUrl, style: const TextStyle(color: ZenomColors.muted, fontSize: 10)),
+                                const Text('Share this link directly. It does not verify a phone number or grant workspace access.', style: TextStyle(color: ZenomColors.muted, fontSize: 10)),
+                              ],
                               const SizedBox(height: 14),
                               ...contacts.map((contact) => Padding(
-                                padding: const EdgeInsets.only(top: 9),
-                                child: Row(
-                                  children: <Widget>[
-                                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Text(contact.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)), Text('${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone} · ${contact.phoneVerified ? 'Phone verified' : 'Waiting for acceptance'}', style: const TextStyle(color: ZenomColors.muted, fontSize: 10))])),
-                                    CapabilityBadge(contact.status == 'accepted' && contact.phoneVerified ? 'ready' : 'authorization_required', compact: true),
-                                  ],
-                                ),
-                              )),
+                                    padding: const EdgeInsets.only(top: 9),
+                                    child: Row(
+                                      children: <Widget>[
+                                        Expanded(
+                                            child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: <Widget>[
+                                              Text(contact.name,
+                                                  style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w700)),
+                                              Text(
+                                                   '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone} · ${contact.recipientLinked ? 'Zenom account linked' : 'Waiting for account acceptance'}',
+                                                  style: const TextStyle(
+                                                      color: ZenomColors.muted,
+                                                      fontSize: 10))
+                                            ])),
+                                        CapabilityBadge(
+                                             contact.recipientLinked
+                                                ? 'ready'
+                                                : 'authorization_required',
+                                            compact: true),
+                                      ],
+                                    ),
+                                  )),
                               const SizedBox(height: 12),
-                              Text(security?.trustedContactCount == 0 ? 'The private workspace remains unavailable until one invitation is accepted and phone verified.' : 'Trusted Circle setup is complete. The app will still ask for the PIN before opening private records.', style: const TextStyle(color: ZenomColors.muted, fontSize: 10, height: 1.5)),
+                              Text(
+                                  security?.trustedContactCount == 0
+                                       ? 'The private workspace remains unavailable until one invitation is accepted by an authenticated Zenom account.'
+                                      : 'Trusted Circle setup is complete. The app will still ask for the PIN before opening private records.',
+                                  style: const TextStyle(
+                                      color: ZenomColors.muted,
+                                      fontSize: 10,
+                                      height: 1.5)),
                             ],
                           ),
                         ),
@@ -213,10 +354,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
 
   Future<void> _unlock() async {
     if (!RegExp(r'^\d{6}$').hasMatch(_pinController.text.trim())) {
-      widget.controller.setNotice('Enter exactly six numeric digits.', NoticeType.warning);
+      widget.controller
+          .setNotice('Enter exactly six numeric digits.', NoticeType.warning);
       return;
     }
-    final success = await widget.controller.unlockWithPin(_pinController.text.trim());
+    final success =
+        await widget.controller.unlockWithPin(_pinController.text.trim());
     if (success) _pinController.clear();
   }
 
@@ -242,9 +385,27 @@ class _AppLockScreenState extends State<AppLockScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          FieldLabel(label: 'Six-digit PIN', child: TextField(controller: _pinController, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, autofocus: true, decoration: const InputDecoration(counterText: ''))),
-                          if (widget.controller.securityError != null) ZenomNotice(message: widget.controller.securityError!, type: NoticeType.error),
-                          ElevatedButton(onPressed: widget.controller.securityBusy ? null : _unlock, child: Text(widget.controller.securityBusy ? 'Checking…' : 'Unlock')),
+                          FieldLabel(
+                              label: 'Six-digit PIN',
+                              child: TextField(
+                                  controller: _pinController,
+                                  obscureText: true,
+                                  keyboardType: TextInputType.number,
+                                  maxLength: 6,
+                                  autofocus: true,
+                                  decoration:
+                                      const InputDecoration(counterText: ''))),
+                          if (widget.controller.securityError != null)
+                            ZenomNotice(
+                                message: widget.controller.securityError!,
+                                type: NoticeType.error),
+                          ElevatedButton(
+                              onPressed: widget.controller.securityBusy
+                                  ? null
+                                  : _unlock,
+                              child: Text(widget.controller.securityBusy
+                                  ? 'Checking…'
+                                  : 'Unlock')),
                         ],
                       ),
                     ),

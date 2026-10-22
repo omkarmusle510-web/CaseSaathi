@@ -515,6 +515,7 @@ class TrustedContact {
     required this.phone,
     required this.status,
     required this.phoneVerified,
+    required this.recipientLinked,
     this.acceptedAt,
     this.invitation,
   });
@@ -525,6 +526,7 @@ class TrustedContact {
   final String phone;
   final String status;
   final bool phoneVerified;
+  final bool recipientLinked;
   final DateTime? acceptedAt;
   final JsonMap? invitation;
 
@@ -535,6 +537,7 @@ class TrustedContact {
         phone: stringValue(json['phone']),
         status: stringValue(json['status'], 'pending'),
         phoneVerified: json['phoneVerified'] == true,
+        recipientLinked: json['recipientLinked'] == true,
         acceptedAt: dateValue(json['acceptedAt']),
         invitation: json['invitation'] is Map ? mapValue(json['invitation']) : null,
       );
@@ -547,6 +550,7 @@ class SecurityStatus {
     required this.setupComplete,
     required this.locationConsent,
     required this.locked,
+    required this.recipientOnly,
     required this.contacts,
   });
 
@@ -555,6 +559,7 @@ class SecurityStatus {
   final bool setupComplete;
   final bool locationConsent;
   final bool locked;
+  final bool recipientOnly;
   final List<TrustedContact> contacts;
 
   factory SecurityStatus.fromJson(JsonMap json) => SecurityStatus(
@@ -563,6 +568,7 @@ class SecurityStatus {
         setupComplete: json['setupComplete'] == true,
         locationConsent: json['locationConsent'] == true,
         locked: json['locked'] == true,
+        recipientOnly: json['recipientOnly'] == true,
         contacts: mapList(json['contacts']).map(TrustedContact.fromJson).toList(),
       );
 }

@@ -5,6 +5,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'notification_controller.dart';
+import 'notification_models.dart';
+import 'notification_storage.dart';
 import 'repository.dart';
 import 'widgets.dart';
 
@@ -16,13 +19,26 @@ class AppNotice {
 }
 
 class ZenomController extends ChangeNotifier {
-  ZenomController({required this.repository, required this.configured}) {
+  ZenomController({
+    required this.repository,
+    required this.configured,
+    PushClient? pushClient,
+    InstallationStore? installationStore,
+  }) : notifications = NotificationController(
+          api: repository,
+          pushClient: pushClient ??
+              const UnavailablePushClient('Push delivery is disabled in the in-app-only implementation.'),
+          installationStore:
+              installationStore ?? SharedPreferencesInstallationStore(),
+        ) {
     _session = repository.client.auth.currentSession;
     sessionLoading = configured;
+    notifications.addListener(notifyListeners);
   }
 
   final ZenomRepository repository;
   final bool configured;
+  final NotificationController notifications;
 
   Session? _session;
   StreamSubscription<AuthState>? _authSubscription;
@@ -41,9 +57,17 @@ class ZenomController extends ChangeNotifier {
   String? securityError;
   String selectedCaseId = '';
   AppNotice? notice;
+  double? _lastEmergencyLatitude;
+  double? _lastEmergencyLongitude;
+  double? _lastEmergencyAccuracy;
+  DateTime? _lastEmergencyCapturedAt;
 
   Session? get session => _session;
-  bool get canOperate => configured && _session != null && unlocked && securityStatus?.setupComplete == true;
+  bool get canOperate =>
+      configured &&
+      _session != null &&
+      unlocked &&
+      securityStatus?.setupComplete == true;
   CaseRecord? get selectedCase {
     for (final item in workspace.cases) {
       if (item.id == selectedCaseId) return item;
@@ -63,6 +87,7 @@ class ZenomController extends ChangeNotifier {
         repository.client.auth.onAuthStateChange.listen((state) {
       _setSession(state.session);
     });
+    await notifications.initialize();
     // Supabase Flutter restores a persisted session during client initialization;
     // currentSession is the restored value and avoids inventing a local session.
     _setSession(repository.client.auth.currentSession, load: true);
@@ -79,6 +104,7 @@ class ZenomController extends ChangeNotifier {
     }
     if (next == null) {
       unawaited(repository.lockApp());
+      notifications.onSessionEnded();
       workspace = const WorkspaceData.empty();
       storageStatus = null;
       securityStatus = null;
@@ -103,6 +129,7 @@ class ZenomController extends ChangeNotifier {
     selectedCaseId = '';
     unlocked = false;
     repository.clearAppUnlockToken();
+    notifications.onSessionStarted();
     notifyListeners();
     if (load) unawaited(refreshSecurity());
   }
@@ -110,6 +137,8 @@ class ZenomController extends ChangeNotifier {
   Future<void> disposeController() async {
     await _authSubscription?.cancel();
     _authSubscription = null;
+    notifications.removeListener(notifyListeners);
+    await notifications.disposeController();
     dispose();
   }
 
@@ -136,7 +165,9 @@ class ZenomController extends ChangeNotifier {
 
   Future<void> signOut() async {
     try {
+      await notifications.revokeBeforeSessionEnd();
       await repository.client.auth.signOut();
+      await notifications.clearForSignOut();
       _setSession(null, load: false);
     } catch (error) {
       setNotice(_message(error, 'Sign out failed.'), NoticeType.error);
@@ -167,14 +198,28 @@ class ZenomController extends ChangeNotifier {
     }
   }
 
-  Future<bool> setupAppPin({required String pin, required String confirmation, required bool locationConsent}) async {
+  Future<bool> setupAppPin(
+      {required String pin,
+      required String confirmation,
+      required bool locationConsent}) async {
     securityBusy = true;
     securityError = null;
     notifyListeners();
     try {
-      securityStatus = await repository.setupAppPin(pin: pin, confirmation: confirmation, locationConsent: locationConsent);
+      final effectiveLocationConsent =
+          await _requestLocationPermissionForConsent(locationConsent);
+      securityStatus = await repository.setupAppPin(
+          pin: pin,
+          confirmation: confirmation,
+          locationConsent: effectiveLocationConsent);
       unlocked = false;
-      setNotice('The app PIN was saved. Invite and verify at least one trusted contact before opening the workspace.', NoticeType.success);
+      setNotice(
+          effectiveLocationConsent == locationConsent
+              ? 'The app PIN was saved. Invite and verify at least one trusted contact before opening the workspace.'
+              : 'The app PIN was saved without location permission. You can enable it later from an explicit consent action.',
+          effectiveLocationConsent == locationConsent
+              ? NoticeType.success
+              : NoticeType.warning);
       return true;
     } catch (error) {
       securityError = _message(error, 'The app PIN could not be saved.');
@@ -186,22 +231,31 @@ class ZenomController extends ChangeNotifier {
     }
   }
 
-  Future<JsonMap?> inviteTrustedContact({required String name, required String relationship, required String phone}) async {
+  Future<JsonMap?> inviteTrustedContact(
+      {required String name,
+      required String relationship,
+      required String phone}) async {
     securityBusy = true;
     notice = null;
     notifyListeners();
     try {
-      final result = await repository.inviteTrustedContact(name: name.trim(), relationship: relationship.trim(), phone: phone.trim());
+      final result = await repository.inviteTrustedContact(
+          name: name.trim(),
+          relationship: relationship.trim(),
+          phone: phone.trim());
       await refreshSecurity();
       final delivery = mapValue(result['delivery']);
       final status = stringValue(delivery['status']);
       setNotice(
-        status == 'sent' ? 'Invitation sent. The workspace opens after the contact accepts and verifies their phone.' : 'The invitation was recorded, but SMS delivery is not confirmed.',
+        status == 'sent'
+            ? 'Invitation sent. The workspace opens after the contact accepts and verifies their phone.'
+             : 'The invitation was recorded. Share the private link directly; no external delivery is attempted.',
         status == 'sent' ? NoticeType.success : NoticeType.warning,
       );
       return result;
     } catch (error) {
-      setNotice(_message(error, 'The trusted contact invitation failed.'), NoticeType.error);
+      setNotice(_message(error, 'The trusted contact invitation failed.'),
+          NoticeType.error);
       return null;
     } finally {
       securityBusy = false;
@@ -218,7 +272,8 @@ class ZenomController extends ChangeNotifier {
       if (securityStatus?.setupComplete != true) lock();
       setNotice('The trusted contact was revoked.', NoticeType.success);
     } catch (error) {
-      setNotice(_message(error, 'The trusted contact could not be revoked.'), NoticeType.error);
+      setNotice(_message(error, 'The trusted contact could not be revoked.'),
+          NoticeType.error);
     } finally {
       securityBusy = false;
       notifyListeners();
@@ -230,10 +285,21 @@ class ZenomController extends ChangeNotifier {
     notice = null;
     notifyListeners();
     try {
-      securityStatus = await repository.setLocationConsent(enabled);
-      setNotice(enabled ? 'One-time emergency location consent enabled.' : 'One-time emergency location consent disabled.', NoticeType.success);
+      final effectiveEnabled =
+          await _requestLocationPermissionForConsent(enabled);
+      securityStatus = await repository.setLocationConsent(effectiveEnabled);
+      setNotice(
+          effectiveEnabled
+              ? 'One-time emergency location consent enabled.'
+              : enabled
+                  ? 'Location permission was not granted; emergency location remains unavailable.'
+                  : 'One-time emergency location consent disabled.',
+          effectiveEnabled || !enabled
+              ? NoticeType.success
+              : NoticeType.warning);
     } catch (error) {
-      setNotice(_message(error, 'Location consent could not be saved.'), NoticeType.error);
+      setNotice(_message(error, 'Location consent could not be saved.'),
+          NoticeType.error);
     } finally {
       securityBusy = false;
       notifyListeners();
@@ -255,6 +321,7 @@ class ZenomController extends ChangeNotifier {
         }
         repository.setAppUnlockToken(unlockToken);
         unlocked = true;
+        await notifications.onUnlock();
         await refreshAll();
         return true;
       }
@@ -274,22 +341,29 @@ class ZenomController extends ChangeNotifier {
 
   Future<void> _captureEmergencyLocation(String eventId) async {
     if (securityStatus?.locationConsent != true) {
-      await repository.updateEmergencyLocation(eventId: eventId, status: 'permission_denied').catchError((_) => <String, dynamic>{});
+      await repository
+          .updateEmergencyLocation(
+              eventId: eventId, status: 'permission_denied')
+          .catchError((_) => <String, dynamic>{});
       return;
     }
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        await repository.updateEmergencyLocation(eventId: eventId, status: 'unavailable');
+        await repository.updateEmergencyLocation(
+            eventId: eventId, status: 'unavailable');
         return;
       }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever || permission == LocationPermission.unableToDetermine) {
-        await repository.updateEmergencyLocation(eventId: eventId, status: 'permission_denied');
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.unableToDetermine) {
+        await repository.updateEmergencyLocation(
+            eventId: eventId, status: 'permission_denied');
         return;
       }
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 10)),
+        locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 10)),
       );
       await repository.updateEmergencyLocation(
         eventId: eventId,
@@ -297,23 +371,86 @@ class ZenomController extends ChangeNotifier {
         latitude: position.latitude,
         longitude: position.longitude,
         accuracyMeters: position.accuracy,
+        capturedAt: position.timestamp.toUtc(),
+        stale: false,
       );
+      _lastEmergencyLatitude = position.latitude;
+      _lastEmergencyLongitude = position.longitude;
+      _lastEmergencyAccuracy = position.accuracy;
+      _lastEmergencyCapturedAt = position.timestamp.toUtc();
     } catch (_) {
-      await repository.updateEmergencyLocation(eventId: eventId, status: 'unavailable').catchError((_) => <String, dynamic>{});
+      final capturedAt = _lastEmergencyCapturedAt;
+      if (_lastEmergencyLatitude != null && _lastEmergencyLongitude != null && capturedAt != null && DateTime.now().toUtc().difference(capturedAt).inMinutes <= 15) {
+        await repository.updateEmergencyLocation(
+          eventId: eventId,
+          status: 'available',
+          latitude: _lastEmergencyLatitude,
+          longitude: _lastEmergencyLongitude,
+          accuracyMeters: _lastEmergencyAccuracy,
+          capturedAt: capturedAt,
+          stale: true,
+        ).catchError((_) => <String, dynamic>{});
+      } else {
+        await repository.updateEmergencyLocation(eventId: eventId, status: 'unavailable').catchError((_) => <String, dynamic>{});
+      }
     }
   }
 
-  Future<JsonMap?> askTrustedCircleSupport({required String message, required List<String> contactIds, required bool confirmed}) async {
+  Future<void> triggerManualEmergency() async {
+    if (!canOperate) return;
+    securityBusy = true;
+    securityError = null;
+    notifyListeners();
+    try {
+      final key = '${DateTime.now().toUtc().microsecondsSinceEpoch}-${identityHashCode(this)}';
+      final result = await repository.triggerEmergency(key);
+      final eventId = nullableString(result['eventId']);
+      lock();
+      if (eventId != null) unawaited(_captureEmergencyLocation(eventId));
+    } catch (error) {
+      setNotice(_message(error, 'The emergency event could not be created.'), NoticeType.error);
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> _requestLocationPermissionForConsent(bool enabled) async {
+    if (!enabled) return false;
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      return permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<JsonMap?> askTrustedCircleSupport(
+      {required String message,
+      required List<String> contactIds,
+      required bool confirmed}) async {
     securityBusy = true;
     notice = null;
     notifyListeners();
     try {
-      final result = await repository.askTrustedCircleSupport(message: message.trim(), contactIds: contactIds, confirmed: confirmed);
+      final result = await repository.askTrustedCircleSupport(
+          message: message.trim(),
+          contactIds: contactIds,
+          confirmed: confirmed);
       final status = stringValue(result['status']);
-      setNotice(status == 'sent' ? 'Support request sent to the selected trusted contacts.' : 'The request was recorded, but delivery was not fully confirmed.', status == 'sent' ? NoticeType.success : NoticeType.warning);
+      setNotice(
+          status == 'sent'
+              ? 'Support request sent to the selected trusted contacts.'
+              : 'The request was recorded, but delivery was not fully confirmed.',
+          status == 'sent' ? NoticeType.success : NoticeType.warning);
       return result;
     } catch (error) {
-      setNotice(_message(error, 'The support request could not be sent.'), NoticeType.error);
+      setNotice(_message(error, 'The support request could not be sent.'),
+          NoticeType.error);
       return null;
     } finally {
       securityBusy = false;
@@ -323,6 +460,7 @@ class ZenomController extends ChangeNotifier {
 
   void lock() {
     unawaited(repository.lockApp());
+    notifications.onLock();
     unlocked = false;
     workspace = const WorkspaceData.empty();
     storageStatus = null;
@@ -338,6 +476,14 @@ class ZenomController extends ChangeNotifier {
     if (!canOperate) return;
     await Future.wait<void>(
         <Future<void>>[refreshWorkspace(), refreshStorageStatus()]);
+  }
+
+  Future<void> refreshNotifications() async {
+    await notifications.refreshInbox();
+  }
+
+  Future<void> refreshNotificationPreferences() async {
+    await notifications.refreshPreferences();
   }
 
   Future<void> refreshWorkspace() async {

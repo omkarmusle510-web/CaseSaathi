@@ -32,3 +32,6 @@ verify_jwt = true
 
 [functions.google-drive-oauth-callback]
 verify_jwt = false
+
+[functions.notifications]
+verify_jwt = false

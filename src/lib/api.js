@@ -160,6 +160,10 @@ export async function lockApp() {
   }
 }
 
+export async function triggerEmergency(idempotencyKey) {
+  return invokeEdgeFunction("security", { action: "trigger_emergency", idempotencyKey });
+}
+
 export async function inviteTrustedContact({ name, relationship = "", phone }) {
   return invokeEdgeFunction("security", {
     action: "invite_contact",
@@ -182,7 +186,40 @@ export async function askTrustedCircleSupport({ message, contactIds = [], confir
   });
 }
 
-export async function updateEmergencyLocation({ eventId, status, latitude, longitude, accuracyMeters }) {
+export async function listNotifications({ limit = 20, cursor = null } = {}) {
+  return invokeEdgeFunction("notifications", {
+    action: "inbox_list",
+    limit,
+    ...(cursor ? { cursor } : {}),
+  });
+}
+
+export async function updateNotification({ notificationId, read, acknowledged }) {
+  return invokeEdgeFunction("notifications", {
+    action: "inbox_update",
+    notificationId,
+    ...(read === undefined ? {} : { read }),
+    ...(acknowledged === undefined ? {} : { acknowledged }),
+  });
+}
+
+export async function getNotificationPreferences() {
+  return invokeEdgeFunction("notifications", { action: "preferences_get" });
+}
+
+export async function updateNotificationPreferences(preferences) {
+  return invokeEdgeFunction("notifications", { action: "preferences_update", ...preferences });
+}
+
+export async function revokeNotificationDevice(deviceId) {
+  return invokeEdgeFunction("notifications", { action: "device_revoke", deviceId });
+}
+
+export async function listNotificationDeliveries(notificationId) {
+  return invokeEdgeFunction("notifications", { action: "delivery_list", notificationId });
+}
+
+export async function updateEmergencyLocation({ eventId, status, latitude, longitude, accuracyMeters, capturedAt, stale = false }) {
   return invokeEdgeFunction("security", {
     action: "update_emergency_location",
     eventId,
@@ -190,9 +227,11 @@ export async function updateEmergencyLocation({ eventId, status, latitude, longi
     latitude,
     longitude,
     accuracyMeters,
+    capturedAt,
+    stale,
   });
 }
 
-export async function acceptTrustedInvitation({ token, code }) {
-  return invokeEdgeFunction("security", { action: "accept_invitation", token, code });
+export async function acceptTrustedInvitation({ token }) {
+  return invokeEdgeFunction("security", { action: "accept_invitation", token });
 }

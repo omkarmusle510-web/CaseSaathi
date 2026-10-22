@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'notification_models.dart';
 
 class ZenomRepositoryException implements Exception {
   const ZenomRepositoryException(this.message);
@@ -14,8 +15,9 @@ class ZenomRepositoryException implements Exception {
   String toString() => message;
 }
 
-class ZenomRepository {
-  ZenomRepository({required this.client, required this.supabaseUrl, required this.anonKey});
+class ZenomRepository implements NotificationApi {
+  ZenomRepository(
+      {required this.client, required this.supabaseUrl, required this.anonKey});
 
   final SupabaseClient client;
   final String supabaseUrl;
@@ -32,7 +34,8 @@ class ZenomRepository {
 
   Future<JsonMap> _invoke(String functionName, JsonMap body) async {
     try {
-      final response = await client.functions.invoke(functionName, body: body, headers: <String, String>{
+      final response = await client.functions
+          .invoke(functionName, body: body, headers: <String, String>{
         if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
       });
       final data = response.data;
@@ -43,12 +46,14 @@ class ZenomRepository {
       }
       return <String, dynamic>{};
     } catch (error) {
-      throw ZenomRepositoryException(_safeError(error, 'The $functionName operation failed.'));
+      throw ZenomRepositoryException(
+          _safeError(error, 'The $functionName operation failed.'));
     }
   }
 
   String _safeError(Object error, String fallback) {
-    final text = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+    final text =
+        error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
     if (text.isEmpty || text == 'null') return fallback;
     return text;
   }
@@ -62,23 +67,28 @@ class ZenomRepository {
   }
 
   Future<List<CaseRecord>> listCases() async {
-    final data = await _invoke('case-record', <String, dynamic>{'action': 'list_cases'});
+    final data =
+        await _invoke('case-record', <String, dynamic>{'action': 'list_cases'});
     return mapList(data['cases']).map(CaseRecord.fromJson).toList();
   }
 
   Future<CaseDetail> loadCaseRecord(String caseId) async {
-    final data = await _invoke('case-record', <String, dynamic>{'action': 'get_case', 'caseId': caseId});
+    final data = await _invoke('case-record',
+        <String, dynamic>{'action': 'get_case', 'caseId': caseId});
     return CaseDetail.fromJson(data);
   }
 
-  Future<CaseRecord> createCase({required String title, String description = ''}) async {
+  Future<CaseRecord> createCase(
+      {required String title, String description = ''}) async {
     final data = await _invoke('case-record', <String, dynamic>{
       'action': 'create_case',
       'title': title,
       'description': description,
     });
     final raw = data['case'];
-    if (raw is! Map) throw const ZenomRepositoryException('Case could not be created.');
+    if (raw is! Map) {
+      throw const ZenomRepositoryException('Case could not be created.');
+    }
     return CaseRecord.fromJson(mapValue(raw));
   }
 
@@ -96,7 +106,9 @@ class ZenomRepository {
       'description': description,
     });
     final raw = data['incident'];
-    if (raw is! Map) throw const ZenomRepositoryException('Incident could not be created.');
+    if (raw is! Map) {
+      throw const ZenomRepositoryException('Incident could not be created.');
+    }
     return IncidentRecord.fromJson(mapValue(raw));
   }
 
@@ -116,21 +128,29 @@ class ZenomRepository {
       'certainty': certainty,
     });
     final raw = data['timelineEvent'];
-    if (raw is! Map) throw const ZenomRepositoryException('Timeline event could not be created.');
+    if (raw is! Map) {
+      throw const ZenomRepositoryException(
+          'Timeline event could not be created.');
+    }
     return TimelineEventRecord.fromJson(mapValue(raw));
   }
 
   Future<StorageStatus> getStorageStatus() async {
-    final data = await _invoke('storage-status', <String, dynamic>{'action': 'status'});
+    final data =
+        await _invoke('storage-status', <String, dynamic>{'action': 'status'});
     return StorageStatus.fromJson(data);
   }
 
   Future<SecurityStatus> getSecurityStatus() async {
-    final data = await _invoke('security', <String, dynamic>{'action': 'status'});
+    final data =
+        await _invoke('security', <String, dynamic>{'action': 'status'});
     return SecurityStatus.fromJson(data);
   }
 
-  Future<SecurityStatus> setupAppPin({required String pin, required String confirmation, required bool locationConsent}) async {
+  Future<SecurityStatus> setupAppPin(
+      {required String pin,
+      required String confirmation,
+      required bool locationConsent}) async {
     final data = await _invoke('security', <String, dynamic>{
       'action': 'setup_pin',
       'pin': pin,
@@ -141,12 +161,16 @@ class ZenomRepository {
   }
 
   Future<SecurityStatus> setLocationConsent(bool enabled) async {
-    final data = await _invoke('security', <String, dynamic>{'action': 'set_location_consent', 'enabled': enabled});
+    final data = await _invoke('security', <String, dynamic>{
+      'action': 'set_location_consent',
+      'enabled': enabled
+    });
     return SecurityStatus.fromJson(data);
   }
 
   Future<PinVerificationResult> verifyAppPin(String pin) async {
-    final data = await _invoke('security', <String, dynamic>{'action': 'verify_pin', 'pin': pin});
+    final data = await _invoke(
+        'security', <String, dynamic>{'action': 'verify_pin', 'pin': pin});
     return PinVerificationResult.fromJson(data);
   }
 
@@ -158,7 +182,17 @@ class ZenomRepository {
     }
   }
 
-  Future<JsonMap> inviteTrustedContact({required String name, required String relationship, required String phone}) {
+  Future<JsonMap> triggerEmergency(String idempotencyKey) {
+    return _invoke('security', <String, dynamic>{
+      'action': 'trigger_emergency',
+      'idempotencyKey': idempotencyKey,
+    });
+  }
+
+  Future<JsonMap> inviteTrustedContact(
+      {required String name,
+      required String relationship,
+      required String phone}) {
     return _invoke('security', <String, dynamic>{
       'action': 'invite_contact',
       'name': name,
@@ -168,11 +202,15 @@ class ZenomRepository {
   }
 
   Future<SecurityStatus> revokeTrustedContact(String contactId) async {
-    final data = await _invoke('security', <String, dynamic>{'action': 'revoke_contact', 'contactId': contactId});
+    final data = await _invoke('security',
+        <String, dynamic>{'action': 'revoke_contact', 'contactId': contactId});
     return SecurityStatus.fromJson(data);
   }
 
-  Future<JsonMap> askTrustedCircleSupport({required String message, required List<String> contactIds, required bool confirmed}) {
+  Future<JsonMap> askTrustedCircleSupport(
+      {required String message,
+      required List<String> contactIds,
+      required bool confirmed}) {
     return _invoke('security', <String, dynamic>{
       'action': 'ask_support',
       'message': message,
@@ -181,7 +219,14 @@ class ZenomRepository {
     });
   }
 
-  Future<JsonMap> updateEmergencyLocation({required String eventId, required String status, double? latitude, double? longitude, double? accuracyMeters}) {
+  Future<JsonMap> updateEmergencyLocation(
+      {required String eventId,
+      required String status,
+      double? latitude,
+      double? longitude,
+      double? accuracyMeters,
+      DateTime? capturedAt,
+      bool stale = false}) {
     return _invoke('security', <String, dynamic>{
       'action': 'update_emergency_location',
       'eventId': eventId,
@@ -189,6 +234,8 @@ class ZenomRepository {
       'latitude': latitude,
       'longitude': longitude,
       'accuracyMeters': accuracyMeters,
+      'capturedAt': capturedAt?.toUtc().toIso8601String(),
+      'stale': stale,
     });
   }
 
@@ -208,26 +255,124 @@ class ZenomRepository {
   }
 
   Future<EvidenceActionResult> deleteEvidence(String evidenceId) async {
-    final data = await _invoke('evidence-action', <String, dynamic>{'action': 'delete', 'evidenceId': evidenceId});
+    final data = await _invoke('evidence-action',
+        <String, dynamic>{'action': 'delete', 'evidenceId': evidenceId});
     return EvidenceActionResult.fromJson(data);
   }
 
   Future<EvidenceActionResult> reconcileEvidence(String evidenceId) async {
-    final data = await _invoke('evidence-action', <String, dynamic>{'action': 'reconcile', 'evidenceId': evidenceId});
+    final data = await _invoke('evidence-action',
+        <String, dynamic>{'action': 'reconcile', 'evidenceId': evidenceId});
     return EvidenceActionResult.fromJson(data);
   }
 
   Future<DriveAuthorization> startDriveAuthorization(String provider) async {
-    final data = await _invoke('google-drive-oauth-start', <String, dynamic>{'provider': provider});
+    final data = await _invoke(
+        'google-drive-oauth-start', <String, dynamic>{'provider': provider});
     final authorization = DriveAuthorization.fromJson(data);
     if (authorization.authorizationUrl.isEmpty) {
-      throw const ZenomRepositoryException('The authorization link was not returned by the backend.');
+      throw const ZenomRepositoryException(
+          'The authorization link was not returned by the backend.');
     }
     return authorization;
   }
 
   Future<JsonMap> disconnectDrive(String provider) {
-    return _invoke('google-drive-admin', <String, dynamic>{'action': 'disconnect', 'provider': provider});
+    return _invoke('google-drive-admin',
+        <String, dynamic>{'action': 'disconnect', 'provider': provider});
+  }
+
+  @override
+  Future<NotificationPage> listNotifications({
+    int limit = 20,
+    NotificationCursor? cursor,
+  }) async {
+    final data = await _invoke('notifications', <String, dynamic>{
+      'action': 'inbox_list',
+      'limit': limit,
+      if (cursor != null) 'cursor': cursor.toJson(),
+    });
+    return NotificationPage.fromJson(data);
+  }
+
+  @override
+  Future<NotificationRecord> updateNotification({
+    required String notificationId,
+    bool? read,
+    bool? acknowledged,
+  }) async {
+    final data = await _invoke('notifications', <String, dynamic>{
+      'action': 'inbox_update',
+      'notificationId': notificationId,
+      if (read != null) 'read': read,
+      if (acknowledged != null) 'acknowledged': acknowledged,
+    });
+    final notification = data['notification'];
+    if (notification is! Map) {
+      throw const ZenomRepositoryException(
+          'Notification state was not returned by the backend.');
+    }
+    return NotificationRecord.fromJson(mapValue(notification));
+  }
+
+  @override
+  Future<NotificationPreferencesState> getNotificationPreferences() async {
+    final data = await _invoke('notifications', <String, dynamic>{
+      'action': 'preferences_get',
+    });
+    return NotificationPreferencesState.fromJson(data);
+  }
+
+  @override
+  Future<NotificationPreferencesState> updateNotificationPreferences(
+      NotificationPreferences preferences) async {
+    final data = await _invoke('notifications', <String, dynamic>{
+      'action': 'preferences_update',
+      ...preferences.toJson(),
+    });
+    return NotificationPreferencesState.fromJson(data);
+  }
+
+  @override
+  Future<NotificationDevice> registerNotificationDevice({
+    required String token,
+    required String platform,
+    required String installationId,
+    required String permission,
+  }) async {
+    final data = await _invoke('notifications', <String, dynamic>{
+      'action': 'device_register',
+      'token': token,
+      'platform': platform,
+      'installationId': installationId,
+      'permission': permission,
+    });
+    final device = data['device'];
+    if (device is! Map) {
+      throw const ZenomRepositoryException(
+          'Notification device was not returned by the backend.');
+    }
+    return NotificationDevice.fromJson(mapValue(device));
+  }
+
+  @override
+  Future<void> revokeNotificationDevice(String deviceId) async {
+    await _invoke('notifications', <String, dynamic>{
+      'action': 'device_revoke',
+      'deviceId': deviceId,
+    });
+  }
+
+  @override
+  Future<List<NotificationDelivery>> listNotificationDeliveries(
+      String notificationId) async {
+    final data = await _invoke('notifications', <String, dynamic>{
+      'action': 'delivery_list',
+      'notificationId': notificationId,
+    });
+    return mapList(data['deliveries'])
+        .map(NotificationDelivery.fromJson)
+        .toList(growable: false);
   }
 
   Future<EvidenceUploadResult> uploadEvidence({
@@ -240,12 +385,14 @@ class ZenomRepository {
     final session = client.auth.currentSession;
     final accessToken = session?.accessToken;
     if (accessToken == null || accessToken.isEmpty) {
-      throw const ZenomRepositoryException('Sign in before uploading evidence.');
+      throw const ZenomRepositoryException(
+          'Sign in before uploading evidence.');
     }
 
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('${supabaseUrl.replaceFirst(RegExp(r'/+$'), '')}/functions/v1/evidence'),
+      Uri.parse(
+          '${supabaseUrl.replaceFirst(RegExp(r'/+$'), '')}/functions/v1/evidence'),
     )
       ..headers.addAll(<String, String>{
         'Authorization': 'Bearer $accessToken',
@@ -254,22 +401,28 @@ class ZenomRepository {
         if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
       })
       ..fields['case_id'] = caseId
-      ..fields['external_processing_consent'] = externalProcessingConsent.toString()
-      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    if (incidentId != null && incidentId.trim().isNotEmpty) request.fields['incident_id'] = incidentId.trim();
+      ..fields['external_processing_consent'] =
+          externalProcessingConsent.toString()
+      ..files
+          .add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    if (incidentId != null && incidentId.trim().isNotEmpty) {
+      request.fields['incident_id'] = incidentId.trim();
+    }
 
     try {
       final streamed = await request.send();
       final response = await http.Response.fromStream(streamed);
       final payload = _decodeResponse(response.body);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ZenomRepositoryException(stringValue(payload['error'], 'Evidence upload failed.'));
+        throw ZenomRepositoryException(
+            stringValue(payload['error'], 'Evidence upload failed.'));
       }
       return EvidenceUploadResult.fromJson(payload);
     } on ZenomRepositoryException {
       rethrow;
     } catch (error) {
-      throw ZenomRepositoryException(_safeError(error, 'Evidence upload failed.'));
+      throw ZenomRepositoryException(
+          _safeError(error, 'Evidence upload failed.'));
     }
   }
 
@@ -277,7 +430,8 @@ class ZenomRepository {
     final session = client.auth.currentSession;
     final accessToken = session?.accessToken;
     if (accessToken == null || accessToken.isEmpty) {
-      throw const ZenomRepositoryException('Sign in again before retrieving evidence.');
+      throw const ZenomRepositoryException(
+          'Sign in again before retrieving evidence.');
     }
     final uri = Uri.parse(
       '${supabaseUrl.replaceFirst(RegExp(r'/+$'), '')}/functions/v1/evidence-access',
@@ -291,15 +445,20 @@ class ZenomRepository {
       });
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final payload = _decodeResponse(response.body);
-        throw ZenomRepositoryException(stringValue(payload['error'], 'Evidence retrieval failed.'));
+        throw ZenomRepositoryException(
+            stringValue(payload['error'], 'Evidence retrieval failed.'));
       }
       final contentDisposition = response.headers['content-disposition'] ?? '';
-      final filename = RegExp(r'filename="([^"]+)"').firstMatch(contentDisposition)?.group(1) ?? 'evidence';
+      final filename = RegExp(r'filename="([^"]+)"')
+              .firstMatch(contentDisposition)
+              ?.group(1) ??
+          'evidence';
       return DownloadedEvidence(bytes: response.bodyBytes, filename: filename);
     } on ZenomRepositoryException {
       rethrow;
     } catch (error) {
-      throw ZenomRepositoryException(_safeError(error, 'Evidence retrieval failed.'));
+      throw ZenomRepositoryException(
+          _safeError(error, 'Evidence retrieval failed.'));
     }
   }
 
@@ -307,7 +466,9 @@ class ZenomRepository {
     if (body.trim().isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(body);
-      return decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+      return decoded is Map
+          ? Map<String, dynamic>.from(decoded)
+          : <String, dynamic>{};
     } catch (_) {
       return <String, dynamic>{};
     }

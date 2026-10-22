@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { processNotificationJobs } from "../supabase/functions/_shared/notification-engine.ts";
+
+class FakeDatabase {
+  constructor(private readonly rows: Array<Record<string, unknown>>, private readonly failure = false) {}
+
+  from(table: string) {
+    assert.equal(table, "notification_jobs");
+    const filters = new Map<string, unknown>();
+    const builder: any = {
+      select: () => builder,
+      eq: (field: string, value: unknown) => { filters.set(field, value); return builder; },
+      limit: () => builder,
+      then: (resolve: (value: unknown) => unknown) => resolve({
+        data: this.failure ? null : this.rows.filter((row) => [...filters.entries()].every(([field, value]) => row[field] === value)),
+        error: this.failure ? new Error("synthetic database failure") : null,
+      }),
+    };
+    return builder;
+  }
+}
+
+test("in-app reconciliation counts only atomic in-app notification jobs", async () => {
+  const summary = await processNotificationJobs(new FakeDatabase([
+    { id: "job-1", channel: "in_app", status: "created", owner_id: "owner-1", event_id: "event-1" },
+    { id: "job-2", channel: "in_app", status: "created", owner_id: "owner-1", event_id: "event-1" },
+  ]), { ownerId: "owner-1", eventId: "event-1" });
+  assert.deepEqual(summary, {
+    claimed: 2,
+    attempted: 0,
+    created: 2,
+    failed: 0,
+    unconfirmed: 0,
+    retryScheduled: 0,
+    skipped: 0,
+    errors: 0,
+  });
+});
+
+test("notification reconciliation fails closed on database errors", async () => {
+  const summary = await processNotificationJobs(new FakeDatabase([], true));
+  assert.equal(summary.claimed, 0);
+  assert.equal(summary.created, 0);
+  assert.equal(summary.errors, 1);
+});
+
+test("notification migration is recipient-scoped and contains no external delivery path", () => {
+  const migration = readFileSync("supabase/migrations/202610210012_notification_channels.sql", "utf8");
+  assert.match(migration, /create trigger emergency_events_enqueue_in_app_notifications/);
+  assert.match(migration, /recipient_user_id/);
+  assert.match(migration, /zenom_trigger_manual_emergency/);
+  assert.match(migration, /zenom_link_trusted_invitation/);
+  assert.doesNotMatch(migration, /TWILIO|sendSms|whatsapp_enabled|notification_callback_events/i);
+});

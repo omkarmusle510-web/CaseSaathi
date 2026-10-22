@@ -111,6 +111,12 @@ supabase link --project-ref YOUR_PROJECT_REF
 supabase db push
 ```
 
+The Trusted Circle in-app notification migration is
+`202610210012_notification_channels.sql`. It adds authenticated recipient
+linking, recipient-scoped inbox rows, idempotent manual emergency events, and
+the event-triggered location snapshot fields. No external messaging provider
+or notification worker is required.
+
 The forward workflow hardening migration is `202610130004_case_workflow_hardening.sql`.
 It strengthens case/incident/evidence ownership checks, preserves evidence IDs
 across matching retries, and adds administrator-only Drive disconnect handling.
@@ -184,11 +190,7 @@ TAVILY_API_KEY=server-side-tavily-api-key
 ZENOM_ENABLE_WEB_RESEARCH=true
 ZENOM_RESEARCH_SEARCH_URL=https://api.tavily.com/search
 
-# Trusted Circle server-side SMS delivery
-ZENOM_SMS_PROVIDER=twilio
-TWILIO_ACCOUNT_SID=server-side-twilio-account-sid
-TWILIO_AUTH_TOKEN=server-side-twilio-auth-token
-TWILIO_FROM_NUMBER=server-side-twilio-from-number
+# Trusted Circle invitation link base (server-side, optional)
 ZENOM_TRUSTED_CIRCLE_INVITE_URL=https://your-web-origin.example/trusted-circle/accept
 ```
 
@@ -203,16 +205,13 @@ not change stored vectors or retrieval. Configure these values with
 ### Trusted Circle and app lock
 
 After authentication, Zenom requires a six-digit server-verified app PIN and at
-least one Trusted Circle invitation accepted with phone verification before it
-loads private workspace records. Three consecutive failed PIN attempts create
-one short-lived emergency event for that lockout episode. Only accepted,
-phone-verified contacts can receive the server-reported SMS alert; contacts do
-not receive account or evidence access. Configure the server-side Twilio values
-and `ZENOM_TRUSTED_CIRCLE_INVITE_URL` from `.env.example` to enable real SMS
-delivery. Missing delivery configuration is reported as failed or unconfirmed
-rather than as a successful send. Location is requested only at an emergency moment
-when the user has opted in; this app does not provide continuous tracking or
-operating-system-level device protection.
+least one Trusted Circle invitation accepted by the recipient's own authenticated
+Zenom account before it loads private workspace records. Three consecutive failed
+PIN attempts create one short-lived emergency event for that lockout episode.
+Eligible linked recipients receive a persistent in-app notification only; no SMS,
+WhatsApp, email, or push delivery is attempted. Location is requested only at an
+emergency moment when the user has opted in; this app does not provide continuous
+tracking or operating-system-level device protection.
 
 After a successful PIN verification, the security function issues a short-lived
 unlock token held only in client memory. The shared authenticated Edge Function

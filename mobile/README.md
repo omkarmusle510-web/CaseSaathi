@@ -11,7 +11,14 @@ This directory contains the native Flutter client for the Zenom private workspac
 - Privacy & Account
 - Storage Administration
 
-The client uses `supabase_flutter` for session/authentication and JSON Edge Function calls. Native evidence selection uses `file_picker`; verified evidence retrieval is saved with the platform file dialog. `geolocator` requests one location snapshot only after an opted-in emergency lockout; it does not run continuous tracking. `url_launcher` is used only for the server-returned Google Drive authorization URL and source links. There is no WebView and no direct NVIDIA/Groq call from the app.
+The client uses `supabase_flutter` for session/authentication and JSON Edge Function calls. Native evidence selection uses `file_picker`; verified evidence retrieval is saved with the platform file dialog. `geolocator` requests one location snapshot only after an explicit setup/consent action and uses only that prior permission at an emergency lockout; it does not run continuous tracking. `url_launcher` is used only for the server-returned Google Drive authorization URL and source links. There is no WebView and no direct NVIDIA/Groq call from the app.
+
+## Notifications
+
+The current implementation uses the authenticated in-app inbox only. No SMS,
+WhatsApp, email, or push delivery is configured or claimed. A linked Trusted
+Circle account reviews event-specific notifications after authenticating and
+passing the app's existing access gates.
 
 ## Public configuration
 
@@ -51,7 +58,7 @@ The configured Supabase project must have the existing Zenom migrations and Edge
 - `legal-navigator`: `query`, `jurisdiction`, `topic`, `topK`
 - `google-drive-oauth-start`: `provider`
 - `google-drive-admin`: `disconnect`, `provider`
-- `security`: mandatory PIN setup/verification, short-lived app unlock token, Trusted Circle invitation/revocation, support requests, emergency location status, and server-side lock revocation
+  - `security`: mandatory PIN setup/verification, short-lived app unlock token, Trusted Circle account linking/revocation, manual emergency activation, emergency location status, and server-side lock revocation
 
 RLS, ownership, and app-unlock-token checks remain backend responsibilities. The mobile UI hides privileged provider controls unless `storage-status` returns `adminCapability.allowed == true`, but the Edge Functions enforce that capability independently. Private functions reject a remembered Supabase session without the short-lived token issued after successful PIN verification.
 
