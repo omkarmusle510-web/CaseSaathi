@@ -369,40 +369,57 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _confirmEmergency(BuildContext context) async {
+    final linked = widget.controller.securityStatus?.contacts
+            .where((contact) => contact.recipientLinked)
+            .length ??
+        0;
+    final alertCopy = linked > 0
+        ? 'create in-app alerts for your $linked linked Trusted Circle account${linked == 1 ? '' : 's'}'
+        : 'not alert anyone, because no Trusted Circle account is linked yet';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Trigger an emergency event?'),
-        content: const Text('Zenom will create one server-recorded event, attempt one location snapshot under your existing consent, notify linked Trusted Circle accounts inside Zenom, and lock the app. Location is not continuously tracked.'),
+        content: Text(
+            'This device locks immediately. Zenom will create one server-recorded event, attempt one location snapshot under your existing consent, and $alertCopy. Emergency services are not contacted and location is not continuously tracked.'),
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Confirm Emergency')),
+          TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Confirm Emergency')),
         ],
       ),
     );
     if (confirmed == true) await widget.controller.triggerManualEmergency();
   }
 
-  Widget _drawerItem(AppSection section, String label, IconData icon, {bool emergency = false, VoidCallback? onTap}) {
+  Widget _drawerItem(AppSection section, String label, IconData icon,
+      {bool emergency = false, VoidCallback? onTap}) {
     final active = !emergency && _section == section;
     return Builder(
       builder: (context) => ListTile(
         dense: true,
         selected: active,
-         selectedTileColor: emergency ? const Color(0xFFFFF0EC) : ZenomColors.accentSoft,
+        selectedTileColor:
+            emergency ? const Color(0xFFFFF0EC) : ZenomColors.accentSoft,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-         leading: Icon(icon,
-             size: 19, color: emergency ? const Color(0xFFA84E42) : (active ? ZenomColors.accent : ZenomColors.muted)),
+        leading: Icon(icon,
+            size: 19,
+            color: emergency
+                ? const Color(0xFFA84E42)
+                : (active ? ZenomColors.accent : ZenomColors.muted)),
         title: Text(label,
             style: TextStyle(
                 fontSize: 12,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                 color: emergency
-                     ? const Color(0xFFA84E42)
-                     : active
-                    ? ZenomColors.accentDark
-                    : ZenomColors.inkSecondary)),
-         onTap: onTap ?? () => _navigate(section),
+                color: emergency
+                    ? const Color(0xFFA84E42)
+                    : active
+                        ? ZenomColors.accentDark
+                        : ZenomColors.inkSecondary)),
+        onTap: onTap ?? () => _navigate(section),
       ),
     );
   }

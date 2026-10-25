@@ -34,12 +34,23 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
   Widget build(BuildContext context) {
     final workspace = controller.workspace;
     final selectedCase = controller.selectedCase;
-    final activeFilter = _caseFilter == 'all' || workspace.cases.any((item) => item.id == _caseFilter) ? _caseFilter : 'all';
-    final evidence = workspace.evidence.where((item) => activeFilter == 'all' || item.caseId == activeFilter).toList();
-    final uploadCaseId = activeFilter == 'all' ? controller.effectiveCaseId : activeFilter;
-    final caseIncidents = workspace.incidents.where((item) => item.caseId == uploadCaseId).toList();
-    final activeIncidentId = caseIncidents.any((item) => item.id == _incidentId) ? _incidentId : '';
-    final externalReady = controller.storageStatus?.externalRouting.enabledByPolicy == true && controller.storageStatus?.externalRouting.status == 'ready';
+    final activeFilter = _caseFilter == 'all' ||
+            workspace.cases.any((item) => item.id == _caseFilter)
+        ? _caseFilter
+        : 'all';
+    final evidence = workspace.evidence
+        .where((item) => activeFilter == 'all' || item.caseId == activeFilter)
+        .toList();
+    final uploadCaseId =
+        activeFilter == 'all' ? controller.effectiveCaseId : activeFilter;
+    final caseIncidents = workspace.incidents
+        .where((item) => item.caseId == uploadCaseId)
+        .toList();
+    final activeIncidentId =
+        caseIncidents.any((item) => item.id == _incidentId) ? _incidentId : '';
+    final externalReady =
+        controller.storageStatus?.externalRouting.enabledByPolicy == true &&
+            controller.storageStatus?.externalRouting.status == 'ready';
     return RefreshIndicator(
       onRefresh: controller.refreshAll,
       color: ZenomColors.accent,
@@ -48,55 +59,84 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
         children: <Widget>[
           _header(context),
-          CaseContextBar(cases: workspace.cases, selectedCase: selectedCase, onChanged: controller.selectCase, onCreateCase: () => AppShellScope.of(context).navigate(AppSection.dashboard)),
+          CaseContextBar(
+              cases: workspace.cases,
+              selectedCase: selectedCase,
+              onChanged: controller.selectCase,
+              onCreateCase: () =>
+                  AppShellScope.of(context).navigate(AppSection.dashboard)),
           Row(
             children: <Widget>[
               const Eyebrow('CURRENT CASE'),
               const SizedBox(width: 9),
               Expanded(
-                 child: DropdownButtonFormField<String>(
-                   initialValue: activeFilter,
+                child: DropdownButtonFormField<String>(
+                  initialValue: activeFilter,
                   isExpanded: true,
                   decoration: const InputDecoration(isDense: true),
                   items: <DropdownMenuItem<String>>[
-                    const DropdownMenuItem(value: 'all', child: Text('All cases')),
-                    ...workspace.cases.map((item) => DropdownMenuItem(value: item.id, child: Text(item.title, overflow: TextOverflow.ellipsis))),
+                    const DropdownMenuItem(
+                        value: 'all', child: Text('All cases')),
+                    ...workspace.cases.map((item) => DropdownMenuItem(
+                        value: item.id,
+                        child:
+                            Text(item.title, overflow: TextOverflow.ellipsis))),
                   ],
-                   onChanged: (value) {
-                     final next = value ?? 'all';
-                     setState(() {
-                       _caseFilter = next;
-                       _incidentId = '';
-                     });
-                     if (next != 'all') controller.selectCase(next);
-                   },
+                  onChanged: (value) {
+                    final next = value ?? 'all';
+                    setState(() {
+                      _caseFilter = next;
+                      _incidentId = '';
+                    });
+                    if (next != 'all') controller.selectCase(next);
+                  },
                 ),
               ),
               const SizedBox(width: 9),
-              Text('${evidence.length} records', style: const TextStyle(color: ZenomColors.muted, fontSize: 11)),
+              Text('${evidence.length} records',
+                  style:
+                      const TextStyle(color: ZenomColors.muted, fontSize: 11)),
             ],
           ),
           const SizedBox(height: 12),
           ZenomPanel(
             title: 'Case evidence',
-             trailing: ZenomTag(label: '${evidence.length} records', color: ZenomColors.inkSecondary, background: ZenomColors.surfaceSoft),
+            trailing: ZenomTag(
+                label: '${evidence.length} records',
+                color: ZenomColors.inkSecondary,
+                background: ZenomColors.surfaceSoft),
             child: evidence.isEmpty
-                ? const EmptyState(title: 'No evidence in this view', message: 'Add an original file to begin building your record.')
-                : Column(children: evidence.map((item) => _EvidenceCard(evidence: item, controller: controller)).toList()),
+                ? const EmptyState(
+                    title: 'No evidence in this view',
+                    message:
+                        'Add an original file to begin building your record.')
+                : Column(
+                    children: evidence
+                        .map((item) => _EvidenceCard(
+                            evidence: item, controller: controller))
+                        .toList()),
           ),
           const SizedBox(height: 14),
-           ZenomPanel(
-             key: _uploadFormKey,
+          ZenomPanel(
+            key: _uploadFormKey,
             eyebrow: 'ADD AN ORIGINAL',
             title: 'Keep a source file with this case',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Text('Select a file from your device, then connect it to the event it may help document. A selected file is not proof of secure storage; the backend must verify the provider object and canonical metadata.', style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.55)),
+                const Text(
+                    'Select a file from your device, then connect it to the event it may help document. A selected file is not proof of secure storage; the backend must verify the provider object and canonical metadata.',
+                    style: TextStyle(
+                        color: ZenomColors.muted, fontSize: 11, height: 1.55)),
                 const SizedBox(height: 13),
                 OutlinedButton.icon(
                   onPressed: _picking || controller.busy ? null : _pickFile,
-                  icon: _picking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.attach_file, size: 17),
+                  icon: _picking
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.attach_file, size: 17),
                   label: Text(_picking ? 'Selecting…' : 'Choose evidence file'),
                 ),
                 if (_pickedFile != null) ...<Widget>[
@@ -104,53 +144,138 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(11),
-                    decoration: BoxDecoration(color: ZenomColors.surfaceSoft, borderRadius: BorderRadius.circular(8)),
-                    child: Row(children: <Widget>[const Icon(Icons.insert_drive_file_outlined, color: ZenomColors.accent, size: 19), const SizedBox(width: 9), Expanded(child: Text('${_pickedFile!.name}\n${formatBytes(_pickedBytes?.length ?? _pickedFile!.size)}', style: const TextStyle(fontSize: 11, height: 1.45), overflow: TextOverflow.ellipsis)), IconButton(onPressed: () => setState(() { _pickedFile = null; _pickedBytes = null; }), icon: const Icon(Icons.close, size: 17), tooltip: 'Remove selected file')]),
+                    decoration: BoxDecoration(
+                        color: ZenomColors.surfaceSoft,
+                        borderRadius: BorderRadius.circular(8)),
+                    child: Row(children: <Widget>[
+                      const Icon(Icons.insert_drive_file_outlined,
+                          color: ZenomColors.accent, size: 19),
+                      const SizedBox(width: 9),
+                      Expanded(
+                          child: Text(
+                              '${_pickedFile!.name}\n${formatBytes(_pickedBytes?.length ?? _pickedFile!.size)}',
+                              style:
+                                  const TextStyle(fontSize: 11, height: 1.45),
+                              overflow: TextOverflow.ellipsis)),
+                      IconButton(
+                          onPressed: () => setState(() {
+                                _pickedFile = null;
+                                _pickedBytes = null;
+                              }),
+                          icon: const Icon(Icons.close, size: 17),
+                          tooltip: 'Remove selected file')
+                    ]),
                   ),
                 ],
                 const SizedBox(height: 13),
                 DropdownButtonFormField<String>(
-                   initialValue: activeIncidentId.isEmpty ? null : activeIncidentId,
+                  initialValue:
+                      activeIncidentId.isEmpty ? null : activeIncidentId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Associate with incident (optional)'),
+                  decoration: const InputDecoration(
+                      labelText: 'Associate with incident (optional)'),
                   hint: const Text('Unassociated original'),
                   items: <DropdownMenuItem<String>>[
-                    const DropdownMenuItem(value: '', child: Text('Unassociated original')),
-                    ...caseIncidents.map((item) => DropdownMenuItem(value: item.id, child: Text(item.title, overflow: TextOverflow.ellipsis))),
+                    const DropdownMenuItem(
+                        value: '', child: Text('Unassociated original')),
+                    ...caseIncidents.map((item) => DropdownMenuItem(
+                        value: item.id,
+                        child:
+                            Text(item.title, overflow: TextOverflow.ellipsis))),
                   ],
-                  onChanged: (value) => setState(() => _incidentId = value ?? ''),
+                  onChanged: (value) =>
+                      setState(() => _incidentId = value ?? ''),
                 ),
                 const SizedBox(height: 10),
                 if (!externalReady && _externalConsent)
-                  const ZenomNotice(message: 'External evidence routing is not enabled by the current server policy. Clear consent or wait for the backend policy to report a ready external provider.', type: NoticeType.warning),
+                  const ZenomNotice(
+                      message:
+                          'External evidence routing is not enabled by the current server policy. Clear consent or wait for the backend policy to report a ready external provider.',
+                      type: NoticeType.warning),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _externalConsent,
-                  onChanged: externalReady ? (value) => setState(() => _externalConsent = value ?? false) : null,
-                  title: const Text('I consent to approved external processing', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  subtitle: Text(externalReady ? 'The current authenticated policy reports an approved external Drive route.' : 'External routing is unavailable under the current server policy.', style: const TextStyle(color: ZenomColors.muted, fontSize: 10, height: 1.4)),
+                  onChanged: externalReady
+                      ? (value) =>
+                          setState(() => _externalConsent = value ?? false)
+                      : null,
+                  title: const Text('I consent to approved external processing',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                      externalReady
+                          ? 'The current authenticated policy reports an approved external Drive route.'
+                          : 'External routing is unavailable under the current server policy.',
+                      style: const TextStyle(
+                          color: ZenomColors.muted, fontSize: 10, height: 1.4)),
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
                 const SizedBox(height: 5),
-                 SizedBox(width: double.infinity, child: ElevatedButton.icon(onPressed: _pickedBytes == null || uploadCaseId.isEmpty || controller.busy ? null : () => _upload(activeIncidentId), icon: const Icon(Icons.cloud_upload_outlined, size: 17), label: Text(controller.busy ? 'Uploading…' : 'Upload and verify original'))),
+                SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                        onPressed: _pickedBytes == null ||
+                                uploadCaseId.isEmpty ||
+                                controller.busy
+                            ? null
+                            : () => _upload(activeIncidentId),
+                        icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+                        label: Text(controller.busy
+                            ? 'Uploading…'
+                            : 'Upload and verify original'))),
               ],
             ),
           ),
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              final checklist = ZenomPanel(title: 'Evidence checklist', child: Column(children: const <Widget>[
-                _ChecklistItem(title: 'Original filename retained', detail: 'Displayed for imported records.'),
-                _ChecklistItem(title: 'Incident link can be added', detail: 'Associations need your review.'),
-                _ChecklistItem(title: 'Integrity verification', detail: 'Storage status is reported by the authenticated backend.'),
-              ]));
-              final storage = ZenomPanel(title: 'Storage status', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-                const Text('Provider verification is separate from the evidence index.', style: TextStyle(color: ZenomColors.muted, fontSize: 11)),
-                const SizedBox(height: 11),
-                const ZenomNotice(message: 'Do not treat a selected file or filename as proof of secure storage. Zenom only shows a verified state after the backend confirms the provider object and canonical metadata.', type: NoticeType.warning),
-                OutlinedButton.icon(onPressed: () => AppShellScope.of(context).navigate(AppSection.storageAdmin), icon: const Icon(Icons.shield_outlined, size: 16), label: const Text('View storage administration')),
-              ]));
-              return constraints.maxWidth < 680 ? Column(children: <Widget>[checklist, const SizedBox(height: 14), storage]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Expanded(child: checklist), const SizedBox(width: 14), Expanded(child: storage)]);
+              final checklist = ZenomPanel(
+                  title: 'Evidence checklist',
+                  child: Column(children: const <Widget>[
+                    _ChecklistItem(
+                        title: 'Original filename retained',
+                        detail: 'Displayed for imported records.'),
+                    _ChecklistItem(
+                        title: 'Incident link can be added',
+                        detail: 'Associations need your review.'),
+                    _ChecklistItem(
+                        title: 'Integrity verification',
+                        detail:
+                            'Storage status is reported by the authenticated backend.'),
+                  ]));
+              final storage = ZenomPanel(
+                  title: 'Storage status',
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text(
+                            'Provider verification is separate from the evidence index.',
+                            style: TextStyle(
+                                color: ZenomColors.muted, fontSize: 11)),
+                        const SizedBox(height: 11),
+                        const ZenomNotice(
+                            message:
+                                'Do not treat a selected file or filename as proof of secure storage. Zenom only shows a verified state after the backend confirms the provider object and canonical metadata.',
+                            type: NoticeType.warning),
+                        OutlinedButton.icon(
+                            onPressed: () => AppShellScope.of(context)
+                                .navigate(AppSection.storageAdmin),
+                            icon: const Icon(Icons.shield_outlined, size: 16),
+                            label: const Text('View storage administration')),
+                      ]));
+              return constraints.maxWidth < 680
+                  ? Column(children: <Widget>[
+                      checklist,
+                      const SizedBox(height: 14),
+                      storage
+                    ])
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                          Expanded(child: checklist),
+                          const SizedBox(width: 14),
+                          Expanded(child: storage)
+                        ]);
             },
           ),
         ],
@@ -161,36 +286,78 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
   Widget _header(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-        const Eyebrow('02 / EVIDENCE'),
-        Text('Evidence Vault', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.8)),
-        const SizedBox(height: 8),
-        const Text('A private, structured place for original records. Keep the source file, then connect it to the event it may help document.', style: TextStyle(color: ZenomColors.muted, fontSize: 13, height: 1.6)),
-        const SizedBox(height: 14),
-         Wrap(spacing: 8, runSpacing: 8, children: <Widget>[OutlinedButton.icon(onPressed: () => AppShellScope.of(context).navigate(AppSection.dashboard), icon: const Icon(Icons.add, size: 16), label: const Text('New case')), ElevatedButton.icon(onPressed: () { final target = _uploadFormKey.currentContext; if (target != null) Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 250)); }, icon: const Icon(Icons.upload_outlined, size: 16), label: const Text('Add evidence'))]),
-      ]),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Eyebrow('02 / EVIDENCE'),
+            Text('Evidence Vault',
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w600, letterSpacing: -0.8)),
+            const SizedBox(height: 8),
+            const Text(
+                'A private, structured place for original records. Keep the source file, then connect it to the event it may help document.',
+                style: TextStyle(
+                    color: ZenomColors.muted, fontSize: 13, height: 1.6)),
+            const SizedBox(height: 14),
+            Wrap(spacing: 8, runSpacing: 8, children: <Widget>[
+              OutlinedButton.icon(
+                  onPressed: () =>
+                      AppShellScope.of(context).navigate(AppSection.dashboard),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('New case')),
+              ElevatedButton.icon(
+                  onPressed: () {
+                    final target = _uploadFormKey.currentContext;
+                    if (target != null) {
+                      Scrollable.ensureVisible(target,
+                          duration: const Duration(milliseconds: 250));
+                    }
+                  },
+                  icon: const Icon(Icons.upload_outlined, size: 16),
+                  label: const Text('Add evidence'))
+            ]),
+          ]),
     );
   }
 
   Future<void> _pickFile() async {
     setState(() => _picking = true);
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.any, allowMultiple: false, withData: true);
+      final result = await controller.runExternalInteraction(() => FilePicker
+          .platform
+          .pickFiles(type: FileType.any, allowMultiple: false, withData: true));
       if (result == null || result.files.isEmpty) return;
       final file = result.files.single;
       Uint8List? bytes = file.bytes;
-      if (bytes == null && file.path != null) bytes = await File(file.path!).readAsBytes();
+      if (bytes == null && file.path != null) {
+        bytes = await File(file.path!).readAsBytes();
+      }
       if (bytes == null || bytes.isEmpty) {
-        if (mounted) widget.controller.setNotice('The selected file could not be read on this device.', NoticeType.error);
+        if (mounted) {
+          widget.controller.setNotice(
+              'The selected file could not be read on this device.',
+              NoticeType.error);
+        }
         return;
       }
       if (bytes.length > 25 * 1024 * 1024) {
-        if (mounted) widget.controller.setNotice('Files must be 25 MB or smaller.', NoticeType.warning);
+        if (mounted) {
+          widget.controller
+              .setNotice('Files must be 25 MB or smaller.', NoticeType.warning);
+        }
         return;
       }
-      if (mounted) setState(() { _pickedFile = file; _pickedBytes = bytes; });
+      if (mounted) {
+        setState(() {
+          _pickedFile = file;
+          _pickedBytes = bytes;
+        });
+      }
     } catch (error) {
-      if (mounted) widget.controller.setNotice('Evidence selection failed: $error', NoticeType.error);
+      if (mounted) {
+        widget.controller
+            .setNotice('Evidence selection failed: $error', NoticeType.error);
+      }
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -200,8 +367,19 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
     final bytes = _pickedBytes;
     final file = _pickedFile;
     if (bytes == null || file == null) return;
-    final uploaded = await controller.uploadEvidence(filename: file.name, bytes: bytes, incidentId: incidentId.isEmpty ? null : incidentId, externalProcessingConsent: _externalConsent);
-    if (uploaded && mounted) setState(() { _pickedFile = null; _pickedBytes = null; _incidentId = ''; _externalConsent = false; });
+    final uploaded = await controller.uploadEvidence(
+        filename: file.name,
+        bytes: bytes,
+        incidentId: incidentId.isEmpty ? null : incidentId,
+        externalProcessingConsent: _externalConsent);
+    if (uploaded && mounted) {
+      setState(() {
+        _pickedFile = null;
+        _pickedBytes = null;
+        _incidentId = '';
+        _externalConsent = false;
+      });
+    }
   }
 }
 
@@ -213,49 +391,140 @@ class _EvidenceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canRetrieve = <String>{'uploaded', 'already_exists'}.contains(evidence.storageStatus);
-    final canReconcile = <String>{'reconciliation_required', 'upload_failed', 'deletion_failed'}.contains(evidence.storageStatus);
+    final canRetrieve =
+        <String>{'uploaded', 'already_exists'}.contains(evidence.storageStatus);
+    final canReconcile = <String>{
+      'reconciliation_required',
+      'upload_failed',
+      'deletion_failed'
+    }.contains(evidence.storageStatus);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: const Color(0xFFFCFCFA), border: Border.all(color: ZenomColors.line), borderRadius: BorderRadius.circular(9)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[_FileExtensionBadge(filename: evidence.originalFilename), const SizedBox(width: 9), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Text(evidence.originalFilename, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)), const SizedBox(height: 3), Text('${formatBytes(evidence.sizeBytes)} · ${evidence.sha256.isEmpty ? 'Integrity pending' : 'SHA-256 recorded'}', style: const TextStyle(color: ZenomColors.muted, fontSize: 10))])), StatusBadge(evidence.storageStatus, compact: true)]),
-        const SizedBox(height: 11),
-        Wrap(spacing: 14, runSpacing: 8, children: <Widget>[
-          _meta('Imported', formatDate(evidence.importedAt ?? evidence.createdAt)),
-          _meta('Destination', destinationLabel(evidence.storageObject?.storageProviderId)),
-          _meta('Review', evidence.reviewStatus.isEmpty ? 'User review required' : evidence.reviewStatus),
-        ]),
-        const SizedBox(height: 8),
-        Text('Evidence ID: ${evidence.evidenceId}${evidence.incidentId == null ? ' · Unassociated evidence' : ' · Associated with an incident'}', style: const TextStyle(color: ZenomColors.mutedLight, fontSize: 9)),
-        const SizedBox(height: 9),
-        Wrap(spacing: 6, runSpacing: 5, children: <Widget>[
-          if (canRetrieve) TextButton.icon(onPressed: controller.busy ? null : () => _retrieve(context), icon: const Icon(Icons.download_outlined, size: 15), label: const Text('Retrieve verified original')),
-          if (canReconcile) TextButton.icon(onPressed: controller.busy ? null : () => controller.reconcileEvidence(evidence), icon: const Icon(Icons.sync, size: 15), label: const Text('Reconcile status')),
-          if (evidence.storageStatus != 'deleted') TextButton.icon(onPressed: controller.busy ? null : () => _delete(context), style: TextButton.styleFrom(foregroundColor: ZenomColors.red), icon: const Icon(Icons.delete_outline, size: 15), label: const Text('Delete original')),
-        ]),
-      ]),
+      decoration: BoxDecoration(
+          color: const Color(0xFFFCFCFA),
+          border: Border.all(color: ZenomColors.line),
+          borderRadius: BorderRadius.circular(9)),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  _FileExtensionBadge(filename: evidence.originalFilename),
+                  const SizedBox(width: 9),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                        Text(evidence.originalFilename,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 3),
+                        Text(
+                            '${formatBytes(evidence.sizeBytes)} · ${evidence.sha256.isEmpty ? 'Integrity pending' : 'SHA-256 recorded'}',
+                            style: const TextStyle(
+                                color: ZenomColors.muted, fontSize: 10))
+                      ])),
+                  StatusBadge(evidence.storageStatus, compact: true)
+                ]),
+            const SizedBox(height: 11),
+            Wrap(spacing: 14, runSpacing: 8, children: <Widget>[
+              _meta('Imported',
+                  formatDate(evidence.importedAt ?? evidence.createdAt)),
+              _meta('Destination',
+                  destinationLabel(evidence.storageObject?.storageProviderId)),
+              _meta(
+                  'Review',
+                  evidence.reviewStatus.isEmpty
+                      ? 'User review required'
+                      : evidence.reviewStatus),
+            ]),
+            const SizedBox(height: 8),
+            Text(
+                'Evidence ID: ${evidence.evidenceId}${evidence.incidentId == null ? ' · Unassociated evidence' : ' · Associated with an incident'}',
+                style: const TextStyle(
+                    color: ZenomColors.mutedLight, fontSize: 9)),
+            const SizedBox(height: 9),
+            Wrap(spacing: 6, runSpacing: 5, children: <Widget>[
+              if (canRetrieve)
+                TextButton.icon(
+                    onPressed:
+                        controller.busy ? null : () => _retrieve(context),
+                    icon: const Icon(Icons.download_outlined, size: 15),
+                    label: const Text('Retrieve verified original')),
+              if (canReconcile)
+                TextButton.icon(
+                    onPressed: controller.busy
+                        ? null
+                        : () => controller.reconcileEvidence(evidence),
+                    icon: const Icon(Icons.sync, size: 15),
+                    label: const Text('Reconcile status')),
+              if (evidence.storageStatus != 'deleted')
+                TextButton.icon(
+                    onPressed: controller.busy ? null : () => _delete(context),
+                    style:
+                        TextButton.styleFrom(foregroundColor: ZenomColors.red),
+                    icon: const Icon(Icons.delete_outline, size: 15),
+                    label: const Text('Delete original')),
+            ]),
+          ]),
     );
   }
 
-  Widget _meta(String label, String value) => SizedBox(width: 140, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Text(label, style: const TextStyle(color: ZenomColors.muted, fontSize: 9)), const SizedBox(height: 2), Text(value, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600))]));
+  Widget _meta(String label, String value) => SizedBox(
+      width: 140,
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(label,
+                style: const TextStyle(color: ZenomColors.muted, fontSize: 9)),
+            const SizedBox(height: 2),
+            Text(value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 10, fontWeight: FontWeight.w600))
+          ]));
 
   Future<void> _retrieve(BuildContext context) async {
     final result = await controller.downloadEvidence(evidence);
     if (result == null || !context.mounted) return;
     try {
-       final path = await FilePicker.platform.saveFile(fileName: result.filename, bytes: Uint8List.fromList(result.bytes));
-       if (path != null && path.isNotEmpty) {
-         controller.setNotice('The verified original was saved to $path.', NoticeType.success);
+      final path = await controller.runExternalInteraction(() =>
+          FilePicker.platform.saveFile(
+              fileName: result.filename,
+              bytes: Uint8List.fromList(result.bytes)));
+      if (path != null && path.isNotEmpty) {
+        controller.setNotice(
+            'The verified original was saved to $path.', NoticeType.success);
       }
     } catch (error) {
-      controller.setNotice('The original was verified but could not be saved: $error', NoticeType.error);
+      controller.setNotice(
+          'The original was verified but could not be saved: $error',
+          NoticeType.error);
     }
   }
 
   Future<void> _delete(BuildContext context) async {
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('Delete original?'), content: Text('Delete “${evidence.originalFilename}” from its verified provider?'), actions: <Widget>[TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), ElevatedButton(onPressed: () => Navigator.pop(context, true), style: ElevatedButton.styleFrom(backgroundColor: ZenomColors.red), child: const Text('Delete'))]));
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Delete original?'),
+                content: Text(
+                    'Delete “${evidence.originalFilename}” from its verified provider?'),
+                actions: <Widget>[
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  ElevatedButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: ZenomColors.red),
+                      child: const Text('Delete'))
+                ]));
     if (confirmed == true) await controller.deleteEvidence(evidence);
   }
 }
@@ -268,7 +537,34 @@ class _ChecklistItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(padding: const EdgeInsets.only(bottom: 14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Container(width: 9, height: 9, margin: const EdgeInsets.only(top: 4), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xFF8AAB91), width: 2))), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)), const SizedBox(height: 3), Text(detail, style: const TextStyle(color: ZenomColors.muted, fontSize: 10))]))]));
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Container(
+                  width: 9,
+                  height: 9,
+                  margin: const EdgeInsets.only(top: 4),
+                  decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: const Color(0xFF8AAB91), width: 2))),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 3),
+                    Text(detail,
+                        style: const TextStyle(
+                            color: ZenomColors.muted, fontSize: 10))
+                  ]))
+            ]));
   }
 }
 
@@ -281,7 +577,9 @@ class _FileExtensionBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final parts = filename.split('.');
     final extension = parts.length > 1 ? parts.last : 'FILE';
-    final label = extension.substring(0, extension.length > 4 ? 4 : extension.length).toUpperCase();
+    final label = extension
+        .substring(0, extension.length > 4 ? 4 : extension.length)
+        .toUpperCase();
     return Container(
       width: 34,
       height: 38,
@@ -291,7 +589,11 @@ class _FileExtensionBadge extends StatelessWidget {
         border: Border.all(color: ZenomColors.line),
         borderRadius: BorderRadius.circular(5),
       ),
-      child: Text(label, style: const TextStyle(color: ZenomColors.accent, fontSize: 8, fontWeight: FontWeight.w800)),
+      child: Text(label,
+          style: const TextStyle(
+              color: ZenomColors.accent,
+              fontSize: 8,
+              fontWeight: FontWeight.w800)),
     );
   }
 }

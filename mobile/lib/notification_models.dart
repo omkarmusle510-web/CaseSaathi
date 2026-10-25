@@ -266,7 +266,7 @@ class NotificationPreferences {
   });
 
   const NotificationPreferences.defaults()
-      : whatsappEnabled = true,
+      : whatsappEnabled = false,
         pushEnabled = false,
         emailFallbackEnabled = false,
         smsEnabled = false;
@@ -300,7 +300,7 @@ class NotificationPreferences {
   factory NotificationPreferences.fromJson(JsonMap json) =>
       NotificationPreferences(
         whatsappEnabled: _boolValue(
-            json['whatsappEnabled'] ?? json['whatsapp_enabled'], true),
+            json['whatsappEnabled'] ?? json['whatsapp_enabled'], false),
         pushEnabled:
             _boolValue(json['pushEnabled'] ?? json['push_enabled'], false),
         emailFallbackEnabled: _boolValue(

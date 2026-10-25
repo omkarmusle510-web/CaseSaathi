@@ -18,6 +18,7 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   ZenomController get controller => widget.controller;
+  bool _obscured = false;
 
   @override
   void initState() {
@@ -33,9 +34,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if ((state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.detached) && controller.unlocked) {
-      controller.lock();
-    }
+    controller.handleLifecycleState(state);
+    final obscured = state != AppLifecycleState.resumed;
+    if (obscured != _obscured && mounted) setState(() => _obscured = obscured);
   }
 
   @override
@@ -43,19 +44,51 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        if (controller.sessionLoading) {
-          return const Scaffold(body: Center(child: LoadingState(message: 'Checking session…')));
-        }
-        if (controller.session == null) return LoginScreen(controller: controller);
-        if (controller.securityLoading || (controller.securityStatus == null && controller.securityError == null)) {
-          return const Scaffold(body: Center(child: LoadingState(message: 'Checking security setup…')));
-        }
-        if (controller.securityError != null && controller.securityStatus == null) return SecurityUnavailableScreen(controller: controller);
-        if (controller.securityStatus?.recipientOnly == true) return RecipientOnlyScreen(controller: controller);
-        if (controller.securityStatus?.setupComplete != true) return SecuritySetupScreen(controller: controller);
-        if (!controller.unlocked) return AppLockScreen(controller: controller);
-        return AppShell(controller: controller);
+        final screen = _screen();
+        if (!_obscured || screen is! AppShell) return screen;
+        return Stack(children: <Widget>[
+          screen,
+          const Positioned.fill(child: PrivacyCover()),
+        ]);
       },
+    );
+  }
+
+  Widget _screen() {
+    if (controller.sessionLoading) {
+      return const Scaffold(
+          body: Center(child: LoadingState(message: 'Checking session…')));
+    }
+    if (controller.session == null) return LoginScreen(controller: controller);
+    if (controller.securityLoading ||
+        (controller.securityStatus == null &&
+            controller.securityError == null)) {
+      return const Scaffold(
+          body:
+              Center(child: LoadingState(message: 'Checking security setup…')));
+    }
+    if (controller.securityError != null && controller.securityStatus == null) {
+      return SecurityUnavailableScreen(controller: controller);
+    }
+    if (controller.securityStatus?.recipientOnly == true) {
+      return RecipientOnlyScreen(controller: controller);
+    }
+    if (controller.securityStatus?.setupComplete != true) {
+      return SecuritySetupScreen(controller: controller);
+    }
+    if (!controller.unlocked) return AppLockScreen(controller: controller);
+    return AppShell(controller: controller);
+  }
+}
+
+class PrivacyCover extends StatelessWidget {
+  const PrivacyCover({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(
+      color: ZenomColors.surfaceSoft,
+      child: Center(child: ZenomLogo()),
     );
   }
 }
@@ -73,7 +106,8 @@ class _RecipientOnlyScreenState extends State<RecipientOnlyScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.controller.notifications.onUnlock());
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => widget.controller.notifications.onUnlock());
   }
 
   @override
@@ -81,7 +115,12 @@ class _RecipientOnlyScreenState extends State<RecipientOnlyScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Trusted Circle inbox'),
-        actions: <Widget>[IconButton(onPressed: widget.controller.signOut, icon: const Icon(Icons.logout), tooltip: 'Sign out')],
+        actions: <Widget>[
+          IconButton(
+              onPressed: widget.controller.signOut,
+              icon: const Icon(Icons.logout),
+              tooltip: 'Sign out')
+        ],
       ),
       body: NotificationScreen(controller: widget.controller),
     );
@@ -110,7 +149,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _signIn() async {
     final email = _emailController.text.trim();
     if (email.isEmpty || !email.contains('@')) {
-      widget.controller.setNotice('Enter a valid email address for a magic link.', NoticeType.warning);
+      widget.controller.setNotice(
+          'Enter a valid email address for a magic link.', NoticeType.warning);
       return;
     }
     setState(() => _sending = true);
@@ -145,7 +185,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 13),
                   const Text(
                     'Keep your records organized at your own pace. Nothing here requires you to take the next step before you are ready.',
-                    style: TextStyle(color: ZenomColors.muted, fontSize: 13, height: 1.65),
+                    style: TextStyle(
+                        color: ZenomColors.muted, fontSize: 13, height: 1.65),
                   ),
                   const SizedBox(height: 26),
                   Card(
@@ -155,11 +196,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Text('Sign in with a magic link', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          const Text('Sign in with a magic link',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 7),
                           const Text(
                             'Your protected case records are loaded only after Supabase confirms your session. No password is collected here.',
-                            style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.55),
+                            style: TextStyle(
+                                color: ZenomColors.muted,
+                                fontSize: 11,
+                                height: 1.55),
                           ),
                           const SizedBox(height: 17),
                           TextField(
@@ -168,15 +214,24 @@ class _LoginScreenState extends State<LoginScreen> {
                             keyboardType: TextInputType.emailAddress,
                             textInputAction: TextInputAction.done,
                             onSubmitted: (_) => _signIn(),
-                            decoration: const InputDecoration(labelText: 'Email for a magic link', hintText: 'you@example.com'),
+                            decoration: const InputDecoration(
+                                labelText: 'Email for a magic link',
+                                hintText: 'you@example.com'),
                           ),
                           const SizedBox(height: 10),
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton.icon(
                               onPressed: _sending ? null : _signIn,
-                              icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.arrow_forward, size: 16),
-                              label: Text(_sending ? 'Sending…' : 'Send sign-in link'),
+                              icon: _sending
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2, color: Colors.white))
+                                  : const Icon(Icons.arrow_forward, size: 16),
+                              label: Text(
+                                  _sending ? 'Sending…' : 'Send sign-in link'),
                             ),
                           ),
                         ],
@@ -185,7 +240,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 16),
                   const ZenomNotice(
-                    message: 'Private by default. Zenom assists; the user decides. Review every record before sharing it.',
+                    message:
+                        'Private by default. Zenom assists; the user decides. Review every record before sharing it.',
                     type: NoticeType.info,
                     icon: Icons.lock_outline,
                   ),
@@ -194,13 +250,17 @@ class _LoginScreenState extends State<LoginScreen> {
                     builder: (context, _) {
                       final notice = widget.controller.notice;
                       if (notice == null) return const SizedBox.shrink();
-                      return ZenomNotice(message: notice.message, type: notice.type);
+                      return ZenomNotice(
+                          message: notice.message, type: notice.type);
                     },
                   ),
                   const SizedBox(height: 8),
                   const Text(
                     'Protected case operations run through Supabase Auth, PostgreSQL, private Storage, and Edge Functions.',
-                    style: TextStyle(color: ZenomColors.mutedLight, fontSize: 10, height: 1.55),
+                    style: TextStyle(
+                        color: ZenomColors.mutedLight,
+                        fontSize: 10,
+                        height: 1.55),
                   ),
                 ],
               ),

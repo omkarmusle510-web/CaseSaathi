@@ -20,7 +20,10 @@ JsonMap mapValue(dynamic value) {
 
 List<JsonMap> mapList(dynamic value) {
   if (value is! List) return const <JsonMap>[];
-  return value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  return value
+      .whereType<Map>()
+      .map((item) => Map<String, dynamic>.from(item))
+      .toList();
 }
 
 class CaseRecord {
@@ -74,7 +77,8 @@ class IncidentRecord {
         caseId: stringValue(json['case_id']),
         title: stringValue(json['title'], 'Untitled incident'),
         description: stringValue(json['description']),
-        occurrenceCertainty: stringValue(json['occurrence_certainty'], 'uncertain'),
+        occurrenceCertainty:
+            stringValue(json['occurrence_certainty'], 'uncertain'),
         occurredAt: dateValue(json['occurred_at']),
         createdAt: dateValue(json['created_at']),
       );
@@ -183,7 +187,9 @@ class EvidenceRecord {
   factory EvidenceRecord.fromJson(JsonMap json) {
     final rawObject = json['evidence_storage_objects'];
     final objectMap = rawObject is List
-        ? (rawObject.whereType<Map>().isEmpty ? null : Map<String, dynamic>.from(rawObject.whereType<Map>().first))
+        ? (rawObject.whereType<Map>().isEmpty
+            ? null
+            : Map<String, dynamic>.from(rawObject.whereType<Map>().first))
         : rawObject is Map
             ? Map<String, dynamic>.from(rawObject)
             : null;
@@ -196,14 +202,16 @@ class EvidenceRecord {
       mimeType: stringValue(json['mime_type'], 'application/octet-stream'),
       sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
       sha256: stringValue(json['sha256']),
-      processingStatus: stringValue(json['processing_status'], 'user_review_required'),
+      processingStatus:
+          stringValue(json['processing_status'], 'user_review_required'),
       reviewStatus: stringValue(json['review_status'], 'user_review_required'),
       storageStatus: stringValue(json['storage_status'], 'pending_upload'),
       eventTime: dateValue(json['event_time']),
       importedAt: dateValue(json['imported_at']),
       deletedAt: dateValue(json['deleted_at']),
       createdAt: dateValue(json['created_at']),
-      storageObject: objectMap == null ? null : EvidenceStorageObject.fromJson(objectMap),
+      storageObject:
+          objectMap == null ? null : EvidenceStorageObject.fromJson(objectMap),
     );
   }
 }
@@ -229,14 +237,22 @@ class WorkspaceData {
 
   factory WorkspaceData.fromJson(JsonMap json) => WorkspaceData(
         cases: mapList(json['cases']).map(CaseRecord.fromJson).toList(),
-        incidents: mapList(json['incidents']).map(IncidentRecord.fromJson).toList(),
-        timeline: mapList(json['timeline']).map(TimelineEventRecord.fromJson).toList(),
-        evidence: mapList(json['evidence']).map(EvidenceRecord.fromJson).toList(),
+        incidents:
+            mapList(json['incidents']).map(IncidentRecord.fromJson).toList(),
+        timeline: mapList(json['timeline'])
+            .map(TimelineEventRecord.fromJson)
+            .toList(),
+        evidence:
+            mapList(json['evidence']).map(EvidenceRecord.fromJson).toList(),
       );
 }
 
 class CaseDetail {
-  const CaseDetail({required this.caseRecord, required this.incidents, required this.timeline, required this.evidence});
+  const CaseDetail(
+      {required this.caseRecord,
+      required this.incidents,
+      required this.timeline,
+      required this.evidence});
 
   final CaseRecord caseRecord;
   final List<IncidentRecord> incidents;
@@ -245,14 +261,19 @@ class CaseDetail {
 
   factory CaseDetail.fromJson(JsonMap json) => CaseDetail(
         caseRecord: CaseRecord.fromJson(mapValue(json['case'])),
-        incidents: mapList(json['incidents']).map(IncidentRecord.fromJson).toList(),
-        timeline: mapList(json['timeline']).map(TimelineEventRecord.fromJson).toList(),
-        evidence: mapList(json['evidence']).map(EvidenceRecord.fromJson).toList(),
+        incidents:
+            mapList(json['incidents']).map(IncidentRecord.fromJson).toList(),
+        timeline: mapList(json['timeline'])
+            .map(TimelineEventRecord.fromJson)
+            .toList(),
+        evidence:
+            mapList(json['evidence']).map(EvidenceRecord.fromJson).toList(),
       );
 }
 
 class EvidenceActionResult {
-  const EvidenceActionResult({required this.evidenceId, required this.status, required this.message});
+  const EvidenceActionResult(
+      {required this.evidenceId, required this.status, required this.message});
 
   final String evidenceId;
   final String status;
@@ -323,11 +344,14 @@ class StorageProviderCapability {
   final String? quotaModel;
   final String? reason;
 
-  factory StorageProviderCapability.fromJson(JsonMap json) => StorageProviderCapability(
+  factory StorageProviderCapability.fromJson(JsonMap json) =>
+      StorageProviderCapability(
         id: stringValue(json['id']),
         status: stringValue(json['status']),
         accountId: nullableString(json['accountId']),
-        privateAccess: json['privateAccess'] is bool ? json['privateAccess'] as bool : null,
+        privateAccess: json['privateAccess'] is bool
+            ? json['privateAccess'] as bool
+            : null,
         quotaModel: nullableString(json['quotaModel']),
         reason: nullableString(json['reason']),
       );
@@ -379,15 +403,21 @@ class StorageStatus {
       adminCapability: json['adminCapability'] is Map
           ? AdminCapability.fromJson(mapValue(json['adminCapability']))
           : null,
-      defaultStorage: defaultStorage is Map ? StorageProviderCapability.fromJson(mapValue(defaultStorage)) : null,
-      externalRouting: ExternalRoutingStatus.fromJson(mapValue(json['externalRouting'])),
-      providers: mapList(json['providers']).map(StorageProviderCapability.fromJson).toList(),
+      defaultStorage: defaultStorage is Map
+          ? StorageProviderCapability.fromJson(mapValue(defaultStorage))
+          : null,
+      externalRouting:
+          ExternalRoutingStatus.fromJson(mapValue(json['externalRouting'])),
+      providers: mapList(json['providers'])
+          .map(StorageProviderCapability.fromJson)
+          .toList(),
     );
   }
 }
 
 class LegalTriage {
-  const LegalTriage({required this.blocked, required this.decision, this.message});
+  const LegalTriage(
+      {required this.blocked, required this.decision, this.message});
 
   final bool blocked;
   final String decision;
@@ -465,7 +495,11 @@ class LegalCitation {
 }
 
 class LegalRetrieval {
-  const LegalRetrieval({required this.status, this.count, this.embeddingProvider, this.embeddingModel});
+  const LegalRetrieval(
+      {required this.status,
+      this.count,
+      this.embeddingProvider,
+      this.embeddingModel});
 
   final String status;
   final int? count;
@@ -501,9 +535,12 @@ class LegalNavigatorResult {
         query: stringValue(json['query']),
         triage: LegalTriage.fromJson(mapValue(json['triage'])),
         answer: LegalAnswer.fromJson(mapValue(json['answer'])),
-        citations: mapList(json['citations']).map(LegalCitation.fromJson).toList(),
+        citations:
+            mapList(json['citations']).map(LegalCitation.fromJson).toList(),
         retrieval: LegalRetrieval.fromJson(mapValue(json['retrieval'])),
-        warnings: (json['warnings'] is List) ? (json['warnings'] as List).whereType<String>().toList() : const <String>[],
+        warnings: (json['warnings'] is List)
+            ? (json['warnings'] as List).whereType<String>().toList()
+            : const <String>[],
       );
 }
 
@@ -545,13 +582,16 @@ class TrustedContact {
         email: nullableString(json['email']),
         phone: stringValue(json['phone']),
         status: stringValue(json['status'], 'pending'),
-        state: stringValue(json['state'], stringValue(json['status'], 'pending')),
+        state:
+            stringValue(json['state'], stringValue(json['status'], 'pending')),
         phoneVerified: json['phoneVerified'] == true,
-        phoneVerificationStatus: stringValue(json['phoneVerificationStatus'], 'not_provided'),
+        phoneVerificationStatus:
+            stringValue(json['phoneVerificationStatus'], 'not_provided'),
         recipientLinked: json['recipientLinked'] == true,
         recipientMatched: json['recipientMatched'] == true,
         acceptedAt: dateValue(json['acceptedAt']),
-        invitation: json['invitation'] is Map ? mapValue(json['invitation']) : null,
+        invitation:
+            json['invitation'] is Map ? mapValue(json['invitation']) : null,
       );
 }
 
@@ -564,6 +604,7 @@ class SecurityStatus {
     required this.locked,
     required this.recipientOnly,
     required this.contacts,
+    this.recovery,
   });
 
   final bool pinConfigured;
@@ -573,36 +614,107 @@ class SecurityStatus {
   final bool locked;
   final bool recipientOnly;
   final List<TrustedContact> contacts;
+  final RecoveryStatus? recovery;
 
   factory SecurityStatus.fromJson(JsonMap json) => SecurityStatus(
         pinConfigured: json['pinConfigured'] == true,
-        trustedContactCount: (json['trustedContactCount'] as num?)?.toInt() ?? 0,
+        trustedContactCount:
+            (json['trustedContactCount'] as num?)?.toInt() ?? 0,
         setupComplete: json['setupComplete'] == true,
         locationConsent: json['locationConsent'] == true,
         locked: json['locked'] == true,
         recipientOnly: json['recipientOnly'] == true,
-        contacts: mapList(json['contacts']).map(TrustedContact.fromJson).toList(),
+        contacts:
+            mapList(json['contacts']).map(TrustedContact.fromJson).toList(),
+        recovery: RecoveryStatus.maybeFromJson(json['recovery']),
+      );
+}
+
+class RecoveryStatus {
+  const RecoveryStatus({
+    required this.status,
+    required this.message,
+    this.retryable = false,
+    this.expiresAt,
+    this.errorCode,
+  });
+
+  final String status;
+  final String message;
+  final bool retryable;
+  final DateTime? expiresAt;
+  final String? errorCode;
+
+  bool get codeMayHaveBeenSent => status == 'code_sent';
+
+  static RecoveryStatus? maybeFromJson(dynamic value) {
+    if (value is! Map) return null;
+    final json = mapValue(value);
+    final status = stringValue(json['status']);
+    if (status.isEmpty) return null;
+    return RecoveryStatus(
+      status: status,
+      message: stringValue(json['message'], 'Recovery status: $status.'),
+      retryable: json['retryable'] == true,
+      expiresAt: dateValue(json['expiresAt']),
+      errorCode: nullableString(json['errorCode']),
+    );
+  }
+}
+
+class EmergencyTriggerResult {
+  const EmergencyTriggerResult({
+    this.eventId,
+    required this.alertStatus,
+    required this.notifiedRecipientCount,
+    this.recovery,
+  });
+
+  final String? eventId;
+  final String alertStatus;
+  final int notifiedRecipientCount;
+  final RecoveryStatus? recovery;
+
+  bool get recorded => eventId != null;
+
+  factory EmergencyTriggerResult.fromJson(JsonMap json) =>
+      EmergencyTriggerResult(
+        eventId: nullableString(json['eventId']),
+        alertStatus: stringValue(json['alertStatus']),
+        notifiedRecipientCount:
+            (json['notifiedRecipientCount'] as num?)?.toInt() ?? 0,
+        recovery: RecoveryStatus.maybeFromJson(json['recovery']),
       );
 }
 
 class PinVerificationResult {
-  const PinVerificationResult({required this.status, this.eventId, this.appUnlockToken});
+  const PinVerificationResult(
+      {required this.status,
+      this.eventId,
+      this.appUnlockToken,
+      this.locked = false,
+      this.recovery});
 
   final String status;
   final String? eventId;
   final String? appUnlockToken;
+  final bool locked;
+  final RecoveryStatus? recovery;
 
   bool get succeeded => status == 'success';
 
   factory PinVerificationResult.fromJson(JsonMap json) => PinVerificationResult(
-    status: stringValue(json['status']),
-    eventId: nullableString(json['eventId']),
-    appUnlockToken: nullableString(json['appUnlockToken']),
-  );
+        status: stringValue(json['status']),
+        eventId: nullableString(json['eventId']),
+        appUnlockToken: nullableString(json['appUnlockToken']),
+        locked: json['locked'] == true,
+        recovery: RecoveryStatus.maybeFromJson(json['recovery']),
+      );
 }
 
 class DriveAuthorization {
-  const DriveAuthorization({required this.provider, required this.authorizationUrl, this.expiresAt});
+  const DriveAuthorization(
+      {required this.provider, required this.authorizationUrl, this.expiresAt});
 
   final String provider;
   final String authorizationUrl;

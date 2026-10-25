@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models.dart';
 import '../session_controller.dart';
@@ -160,7 +161,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                                   letterSpacing: -0.8)),
                       const SizedBox(height: 10),
                       const Text(
-                           'Create your six-digit app PIN to protect your private workspace. Trusted Circle contacts are optional and can be managed later in Settings → Security → Trusted Circle.',
+                          'Create your six-digit app PIN to protect your private workspace. Trusted Circle contacts are optional and can be managed later in Settings → Security → Trusted Circle.',
                           style: TextStyle(
                               color: ZenomColors.muted,
                               fontSize: 13,
@@ -247,7 +248,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               const Text(
-                                   'Only contacts who accept the private invitation with their own authenticated Zenom account can receive in-app emergency notifications. They never receive account or Evidence Vault access.',
+                                  'Only contacts who accept the private invitation with their own authenticated Zenom account can receive in-app emergency notifications. They never receive account or Evidence Vault access.',
                                   style: TextStyle(
                                       color: ZenomColors.muted,
                                       fontSize: 11,
@@ -273,13 +274,23 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                                       ? null
                                       : _invite,
                                   child: Text(widget.controller.securityBusy
-                                       ? 'Creating…'
-                                    : 'Create invitation')),
+                                      ? 'Creating…'
+                                      : 'Create invitation')),
                               if (_invitationUrl.isNotEmpty) ...<Widget>[
                                 const SizedBox(height: 10),
-                                const Text('Private invitation link', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                                SelectableText(_invitationUrl, style: const TextStyle(color: ZenomColors.muted, fontSize: 10)),
-                                const Text('Share this link directly. It does not verify a phone number or grant workspace access.', style: TextStyle(color: ZenomColors.muted, fontSize: 10)),
+                                const Text('Private invitation link',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700)),
+                                SelectableText(_invitationUrl,
+                                    style: const TextStyle(
+                                        color: ZenomColors.muted,
+                                        fontSize: 10)),
+                                const Text(
+                                    'Share this link directly. It does not verify a phone number or grant workspace access.',
+                                    style: TextStyle(
+                                        color: ZenomColors.muted,
+                                        fontSize: 10)),
                               ],
                               const SizedBox(height: 14),
                               ...contacts.map((contact) => Padding(
@@ -297,13 +308,13 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                                                       fontWeight:
                                                           FontWeight.w700)),
                                               Text(
-                                                   '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone} · ${contact.recipientLinked ? 'Zenom account linked' : 'Waiting for account acceptance'}',
+                                                  '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone} · ${contact.recipientLinked ? 'Zenom account linked' : 'Waiting for account acceptance'}',
                                                   style: const TextStyle(
                                                       color: ZenomColors.muted,
                                                       fontSize: 10))
                                             ])),
                                         CapabilityBadge(
-                                             contact.recipientLinked
+                                            contact.recipientLinked
                                                 ? 'ready'
                                                 : 'authorization_required',
                                             compact: true),
@@ -313,8 +324,8 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                               const SizedBox(height: 12),
                               Text(
                                   security?.trustedContactCount == 0
-                                       ? 'The private workspace remains unavailable until one invitation is accepted by an authenticated Zenom account.'
-                                      : 'Trusted Circle setup is complete. The app will still ask for the PIN before opening private records.',
+                                      ? 'Trusted Circle is optional. Without a linked contact, emergency alerts and recovery codes have no recipient; the app PIN still protects your records.'
+                                      : 'Trusted Circle contacts are configured. The app will still ask for the PIN before opening private records.',
                                   style: const TextStyle(
                                       color: ZenomColors.muted,
                                       fontSize: 10,
@@ -345,10 +356,12 @@ class AppLockScreen extends StatefulWidget {
 
 class _AppLockScreenState extends State<AppLockScreen> {
   final _pinController = TextEditingController();
+  final _recoveryController = TextEditingController();
 
   @override
   void dispose() {
     _pinController.dispose();
+    _recoveryController.dispose();
     super.dispose();
   }
 
@@ -363,59 +376,155 @@ class _AppLockScreenState extends State<AppLockScreen> {
     if (success) _pinController.clear();
   }
 
+  Future<void> _redeem() async {
+    final success = await widget.controller
+        .redeemRecoveryCode(_recoveryController.text.trim());
+    if (success) _recoveryController.clear();
+  }
+
+  Widget _recoveryPanel(RecoveryStatus recovery) {
+    final controller = widget.controller;
+    final canEnterCode =
+        const <String>{'code_sent', 'invalid'}.contains(recovery.status);
+    return ZenomPanel(
+      eyebrow: 'EMERGENCY LOCKDOWN / RECOVERY',
+      title: 'App remains locked.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+              'Lockdown protects the current app session. It does not contact emergency services or grant a Trusted Circle contact access to your records.',
+              style: TextStyle(
+                  color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+          const SizedBox(height: 10),
+          ZenomNotice(
+              message: recovery.message,
+              type: recovery.status == 'code_sent'
+                  ? NoticeType.info
+                  : NoticeType.warning),
+          if (recovery.errorCode != null)
+            Text('Recovery status: ${recovery.errorCode}',
+                style: const TextStyle(color: ZenomColors.muted, fontSize: 10)),
+          if (canEnterCode) ...<Widget>[
+            const SizedBox(height: 10),
+            FieldLabel(
+                label: 'Eight-digit recovery code',
+                child: TextField(
+                    controller: _recoveryController,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    maxLength: 8,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly
+                    ],
+                    decoration: const InputDecoration(
+                        counterText: '',
+                        helperText:
+                            'Single-use code received by the eligible Trusted Circle contact.',
+                        helperMaxLines: 2))),
+            ElevatedButton(
+                onPressed: controller.securityBusy ? null : _redeem,
+                child: Text(controller.securityBusy
+                    ? 'Checking…'
+                    : 'Recover this lock state')),
+          ] else if (recovery.status != 'requesting')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  recovery.status == 'no_eligible_recovery_contact'
+                      ? 'No eligible recovery contact is configured. You can use the normal app PIN after the emergency lockout period.'
+                      : 'The normal app PIN remains the safe fallback after the emergency lockout period. Delivery failures do not unlock the app automatically.',
+                  style: const TextStyle(
+                      color: ZenomColors.muted, fontSize: 10, height: 1.5)),
+            ),
+          if (recovery.retryable)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton(
+                  onPressed: controller.securityBusy
+                      ? null
+                      : controller.retryRecoveryDelivery,
+                  child: Text(controller.securityBusy
+                      ? 'Requesting…'
+                      : 'Try recovery delivery again')),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.controller,
-      builder: (context, _) => Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 430),
-              child: Padding(
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const ZenomLogo(),
-                    const SizedBox(height: 38),
-                    ZenomPanel(
-                      title: 'App is locked.',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          FieldLabel(
-                              label: 'Six-digit PIN',
-                              child: TextField(
-                                  controller: _pinController,
-                                  obscureText: true,
-                                  keyboardType: TextInputType.number,
-                                  maxLength: 6,
-                                  autofocus: true,
-                                  decoration:
-                                      const InputDecoration(counterText: ''))),
-                          if (widget.controller.securityError != null)
-                            ZenomNotice(
-                                message: widget.controller.securityError!,
-                                type: NoticeType.error),
-                          ElevatedButton(
-                              onPressed: widget.controller.securityBusy
-                                  ? null
-                                  : _unlock,
-                              child: Text(widget.controller.securityBusy
-                                  ? 'Checking…'
-                                  : 'Unlock')),
+      builder: (context, _) {
+        final controller = widget.controller;
+        final notice = controller.notice;
+        final recovery = controller.emergencyRecovery;
+        return Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 430),
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const ZenomLogo(),
+                        const SizedBox(height: 38),
+                        if (notice != null)
+                          ZenomNotice(
+                              message: notice.message, type: notice.type),
+                        if (recovery != null) ...<Widget>[
+                          _recoveryPanel(recovery),
+                          const SizedBox(height: 14),
                         ],
-                      ),
+                        ZenomPanel(
+                          title: recovery == null
+                              ? 'App is locked.'
+                              : 'Unlock with your app PIN',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              FieldLabel(
+                                  label: 'Six-digit PIN',
+                                  child: TextField(
+                                      controller: _pinController,
+                                      obscureText: true,
+                                      keyboardType: TextInputType.number,
+                                      maxLength: 6,
+                                      autofocus: recovery == null,
+                                      inputFormatters: <TextInputFormatter>[
+                                        FilteringTextInputFormatter.digitsOnly
+                                      ],
+                                      decoration: const InputDecoration(
+                                          counterText: ''))),
+                              if (controller.securityError != null)
+                                ZenomNotice(
+                                    message: controller.securityError!,
+                                    type: NoticeType.error),
+                              ElevatedButton(
+                                  onPressed: controller.securityBusy ||
+                                          controller.emergencyInFlight
+                                      ? null
+                                      : _unlock,
+                                  child: Text(controller.securityBusy
+                                      ? 'Checking…'
+                                      : 'Unlock')),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

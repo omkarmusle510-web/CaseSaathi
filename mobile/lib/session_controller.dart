@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_lock_policy.dart';
+import 'complaint_draft_store.dart';
 import 'models.dart';
 import 'notification_controller.dart';
 import 'notification_models.dart';
@@ -24,10 +27,15 @@ class ZenomController extends ChangeNotifier {
     required this.configured,
     PushClient? pushClient,
     InstallationStore? installationStore,
-  }) : notifications = NotificationController(
+    AppLockPolicy? lockPolicy,
+    ComplaintDraftStore? draftStore,
+  })  : lockPolicy = lockPolicy ?? AppLockPolicy(),
+        draftStore = draftStore ?? ComplaintDraftStore(),
+        notifications = NotificationController(
           api: repository,
           pushClient: pushClient ??
-              const UnavailablePushClient('Push delivery is disabled in the in-app-only implementation.'),
+              const UnavailablePushClient(
+                  'Push delivery is disabled in the in-app-only implementation.'),
           installationStore:
               installationStore ?? SharedPreferencesInstallationStore(),
         ) {
@@ -39,6 +47,8 @@ class ZenomController extends ChangeNotifier {
   final ZenomRepository repository;
   final bool configured;
   final NotificationController notifications;
+  final AppLockPolicy lockPolicy;
+  final ComplaintDraftStore draftStore;
 
   Session? _session;
   StreamSubscription<AuthState>? _authSubscription;
@@ -57,12 +67,17 @@ class ZenomController extends ChangeNotifier {
   String? securityError;
   String selectedCaseId = '';
   AppNotice? notice;
+  bool emergencyInFlight = false;
+  RecoveryStatus? emergencyRecovery;
   double? _lastEmergencyLatitude;
   double? _lastEmergencyLongitude;
   double? _lastEmergencyAccuracy;
   DateTime? _lastEmergencyCapturedAt;
 
   Session? get session => _session;
+
+  @visibleForTesting
+  set debugSession(Session? value) => _session = value;
   bool get canOperate =>
       configured &&
       _session != null &&
@@ -117,6 +132,7 @@ class ZenomController extends ChangeNotifier {
       securityLoading = false;
       securityBusy = false;
       unlocked = false;
+      emergencyRecovery = null;
       notifyListeners();
       return;
     }
@@ -128,6 +144,7 @@ class ZenomController extends ChangeNotifier {
     securityError = null;
     selectedCaseId = '';
     unlocked = false;
+    emergencyRecovery = null;
     repository.clearAppUnlockToken();
     notifications.onSessionStarted();
     notifyListeners();
@@ -181,6 +198,10 @@ class ZenomController extends ChangeNotifier {
     notifyListeners();
     try {
       securityStatus = await repository.getSecurityStatus();
+      final serverRecovery = securityStatus?.recovery;
+      if (serverRecovery != null && !unlocked) {
+        emergencyRecovery = serverRecovery;
+      }
       if (securityStatus?.setupComplete != true) {
         unlocked = false;
         workspace = const WorkspaceData.empty();
@@ -331,6 +352,7 @@ class ZenomController extends ChangeNotifier {
           return false;
         }
         repository.setAppUnlockToken(unlockToken);
+        emergencyRecovery = null;
         unlocked = true;
         await notifications.onUnlock();
         await refreshAll();
@@ -338,8 +360,21 @@ class ZenomController extends ChangeNotifier {
       }
       if (result.eventId != null) {
         unawaited(_captureEmergencyLocation(result.eventId!));
+        emergencyRecovery = result.recovery ??
+            const RecoveryStatus(
+              status: 'no_eligible_recovery_contact',
+              message:
+                  'The app is locked after the PIN lockout. No eligible recovery contact was available, so no code was created.',
+            );
+        return false;
       }
-      securityError = 'PIN could not be verified.';
+      securityError = switch (result.status) {
+        'locked' ||
+        'lockout' =>
+          'The app is temporarily locked after repeated attempts or an emergency lockdown. Try your PIN again after the lockout period.',
+        'setup_required' => 'App PIN setup is required before unlocking.',
+        _ => 'PIN could not be verified.',
+      };
       return false;
     } catch (error) {
       securityError = _message(error, 'PIN verification is unavailable.');
@@ -391,35 +426,158 @@ class ZenomController extends ChangeNotifier {
       _lastEmergencyCapturedAt = position.timestamp.toUtc();
     } catch (_) {
       final capturedAt = _lastEmergencyCapturedAt;
-      if (_lastEmergencyLatitude != null && _lastEmergencyLongitude != null && capturedAt != null && DateTime.now().toUtc().difference(capturedAt).inMinutes <= 15) {
-        await repository.updateEmergencyLocation(
-          eventId: eventId,
-          status: 'available',
-          latitude: _lastEmergencyLatitude,
-          longitude: _lastEmergencyLongitude,
-          accuracyMeters: _lastEmergencyAccuracy,
-          capturedAt: capturedAt,
-          stale: true,
-        ).catchError((_) => <String, dynamic>{});
+      if (_lastEmergencyLatitude != null &&
+          _lastEmergencyLongitude != null &&
+          capturedAt != null &&
+          DateTime.now().toUtc().difference(capturedAt).inMinutes <= 15) {
+        await repository
+            .updateEmergencyLocation(
+              eventId: eventId,
+              status: 'available',
+              latitude: _lastEmergencyLatitude,
+              longitude: _lastEmergencyLongitude,
+              accuracyMeters: _lastEmergencyAccuracy,
+              capturedAt: capturedAt,
+              stale: true,
+            )
+            .catchError((_) => <String, dynamic>{});
       } else {
-        await repository.updateEmergencyLocation(eventId: eventId, status: 'unavailable').catchError((_) => <String, dynamic>{});
+        await repository
+            .updateEmergencyLocation(eventId: eventId, status: 'unavailable')
+            .catchError((_) => <String, dynamic>{});
       }
     }
   }
 
   Future<void> triggerManualEmergency() async {
-    if (!canOperate) return;
+    if (emergencyInFlight || !canOperate) return;
+    emergencyInFlight = true;
+    securityBusy = true;
+    securityError = null;
+    // The unlock token must survive until the request is sent, so the server
+    // session is revoked only after the backend responds.
+    _enterLocalLock(revokeServerSession: false);
+    emergencyRecovery = const RecoveryStatus(
+      status: 'requesting',
+      message:
+          'Emergency lockdown is being recorded. Recovery options are being checked.',
+    );
+    notifyListeners();
+    try {
+      final key =
+          'mobile-${DateTime.now().toUtc().microsecondsSinceEpoch}-${identityHashCode(this)}';
+      final result = await repository.triggerEmergency(key);
+      if (!result.recorded) {
+        throw const ZenomRepositoryException(
+            'The server did not return an emergency event.');
+      }
+      emergencyRecovery = result.recovery ??
+          const RecoveryStatus(
+            status: 'delivery_failed',
+            message:
+                'Emergency lockdown is active, but recovery status could not be confirmed. The app remains locked; try recovery delivery again later.',
+            retryable: true,
+          );
+      final count = result.notifiedRecipientCount;
+      setNotice(
+        count > 0
+            ? 'Emergency event recorded. In-app alerts were created for $count linked Trusted Circle account${count == 1 ? '' : 's'}; Zenom cannot confirm they have been seen. Emergency services were not contacted.'
+            : 'Emergency event recorded. No linked Trusted Circle account was available, so no alert was created. Emergency services were not contacted.',
+        count > 0 ? NoticeType.success : NoticeType.warning,
+      );
+      unawaited(_captureEmergencyLocation(result.eventId!));
+    } catch (error) {
+      emergencyRecovery = RecoveryStatus(
+        status: 'event_unconfirmed',
+        message:
+            'Local lockdown is active, but the server did not confirm an emergency event (${_message(error, 'request failed')}). No Trusted Circle alert was created. Unlock with your app PIN to try again.',
+      );
+      setNotice(
+          'The emergency event could not be confirmed. This device is locked locally.',
+          NoticeType.error);
+    } finally {
+      unawaited(repository.lockApp());
+      emergencyInFlight = false;
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> redeemRecoveryCode(String code) async {
+    if (!RegExp(r'^\d{8}$').hasMatch(code)) {
+      securityError = 'Enter the eight-digit recovery code.';
+      notifyListeners();
+      return false;
+    }
     securityBusy = true;
     securityError = null;
     notifyListeners();
     try {
-      final key = '${DateTime.now().toUtc().microsecondsSinceEpoch}-${identityHashCode(this)}';
-      final result = await repository.triggerEmergency(key);
-      final eventId = nullableString(result['eventId']);
-      lock();
-      if (eventId != null) unawaited(_captureEmergencyLocation(eventId));
+      final result = await repository.redeemEmergencyRecoveryCode(code);
+      if (result.succeeded) {
+        final unlockToken = result.appUnlockToken;
+        if (unlockToken == null || unlockToken.isEmpty) {
+          securityError = 'App unlock could not be issued.';
+          return false;
+        }
+        emergencyRecovery = null;
+        repository.setAppUnlockToken(unlockToken);
+        unlocked = true;
+        await notifications.onUnlock();
+        unawaited(refreshSecurity());
+        await refreshAll();
+        return true;
+      }
+      final status = result.status.isEmpty ? 'invalid' : result.status;
+      emergencyRecovery = RecoveryStatus(
+        status: status,
+        message: switch (status) {
+          'too_many_attempts' =>
+            'Too many recovery attempts were made. The code is no longer usable and the app remains locked.',
+          'expired' =>
+            'This recovery code has expired. Request a new code if delivery is still available.',
+          'reused' =>
+            'This recovery code was already used and cannot be reused.',
+          'revoked' =>
+            'This recovery code is no longer valid because the recovery relationship changed.',
+          _ => 'That recovery code could not be verified.',
+        },
+        retryable: const <String>{
+          'expired',
+          'delivery_failed',
+          'delivery_unavailable'
+        }.contains(status),
+        errorCode: emergencyRecovery?.errorCode,
+      );
+      return false;
     } catch (error) {
-      setNotice(_message(error, 'The emergency event could not be created.'), NoticeType.error);
+      securityError = _message(error, 'Recovery verification is unavailable.');
+      return false;
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> retryRecoveryDelivery() async {
+    securityBusy = true;
+    securityError = null;
+    notifyListeners();
+    try {
+      emergencyRecovery = await repository.requestEmergencyRecovery() ??
+          const RecoveryStatus(
+            status: 'delivery_failed',
+            message:
+                'Recovery delivery could not be confirmed. The app remains locked.',
+            retryable: true,
+          );
+    } catch (error) {
+      emergencyRecovery = RecoveryStatus(
+        status: 'delivery_failed',
+        message: _message(
+            error, 'Recovery delivery failed. The app remains locked.'),
+        retryable: true,
+      );
     } finally {
       securityBusy = false;
       notifyListeners();
@@ -431,7 +589,7 @@ class ZenomController extends ChangeNotifier {
     try {
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+        permission = await runExternalInteraction(Geolocator.requestPermission);
       }
       return permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse;
@@ -469,8 +627,11 @@ class ZenomController extends ChangeNotifier {
     }
   }
 
-  void lock() {
-    unawaited(repository.lockApp());
+  void lock() => _enterLocalLock(revokeServerSession: true);
+
+  void _enterLocalLock({required bool revokeServerSession}) {
+    lockPolicy.reset();
+    if (revokeServerSession) unawaited(repository.lockApp());
     notifications.onLock();
     unlocked = false;
     workspace = const WorkspaceData.empty();
@@ -481,6 +642,20 @@ class ZenomController extends ChangeNotifier {
     workspaceLoading = false;
     storageLoading = false;
     notifyListeners();
+  }
+
+  void handleLifecycleState(AppLifecycleState state) {
+    if (!unlocked || emergencyInFlight) return;
+    if (lockPolicy.shouldLockOn(state)) lock();
+  }
+
+  Future<T> runExternalInteraction<T>(Future<T> Function() action) async {
+    lockPolicy.beginExternalInteraction();
+    try {
+      return await action();
+    } finally {
+      lockPolicy.endExternalInteraction();
+    }
   }
 
   Future<void> refreshAll() async {
@@ -617,16 +792,21 @@ class ZenomController extends ChangeNotifier {
       );
       await refreshWorkspace();
       final status = result.status;
+      final stored = status == 'uploaded' || status == 'already_exists';
       if (status == 'reconciliation_required') {
         setNotice(
             result.message ??
                 'Evidence needs reconciliation before it can be called stored and verified.',
             NoticeType.warning);
-      } else {
+      } else if (stored) {
         setNotice(result.message ?? 'Evidence was uploaded and verified.',
             NoticeType.success);
+      } else {
+        setNotice(
+            'Evidence returned an unrecognized storage state and remains selected for review.',
+            NoticeType.warning);
       }
-      return true;
+      return stored;
     } catch (error) {
       setNotice(_message(error, 'Evidence upload failed.'), NoticeType.error);
       return false;

@@ -1,10 +1,26 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
+import 'package:mime/mime.dart'
+    show defaultMagicNumbersMaxLength, lookupMimeType;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
 import 'notification_models.dart';
+
+MediaType evidenceContentType(String filename, List<int> bytes) {
+  final header = bytes.length > defaultMagicNumbersMaxLength
+      ? bytes.sublist(0, defaultMagicNumbersMaxLength)
+      : bytes;
+  final mime = lookupMimeType(filename, headerBytes: header);
+  if (mime == null) return MediaType('application', 'octet-stream');
+  try {
+    return MediaType.parse(mime);
+  } on FormatException {
+    return MediaType('application', 'octet-stream');
+  }
+}
 
 class ZenomRepositoryException implements Exception {
   const ZenomRepositoryException(this.message);
@@ -177,16 +193,31 @@ class ZenomRepository implements NotificationApi {
   Future<void> lockApp() async {
     try {
       await _invoke('security', <String, dynamic>{'action': 'lock'});
+    } on ZenomRepositoryException {
+      // Local lock already happened; the server token also expires on its own.
     } finally {
       clearAppUnlockToken();
     }
   }
 
-  Future<JsonMap> triggerEmergency(String idempotencyKey) {
-    return _invoke('security', <String, dynamic>{
+  Future<EmergencyTriggerResult> triggerEmergency(String idempotencyKey) async {
+    final data = await _invoke('security', <String, dynamic>{
       'action': 'trigger_emergency',
       'idempotencyKey': idempotencyKey,
     });
+    return EmergencyTriggerResult.fromJson(data);
+  }
+
+  Future<RecoveryStatus?> requestEmergencyRecovery() async {
+    final data = await _invoke(
+        'security', <String, dynamic>{'action': 'request_recovery'});
+    return RecoveryStatus.maybeFromJson(data);
+  }
+
+  Future<PinVerificationResult> redeemEmergencyRecoveryCode(String code) async {
+    final data = await _invoke('security',
+        <String, dynamic>{'action': 'redeem_recovery', 'code': code});
+    return PinVerificationResult.fromJson(data);
   }
 
   Future<JsonMap> inviteTrustedContact({
@@ -406,8 +437,9 @@ class ZenomRepository implements NotificationApi {
       ..fields['case_id'] = caseId
       ..fields['external_processing_consent'] =
           externalProcessingConsent.toString()
-      ..files
-          .add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      ..files.add(http.MultipartFile.fromBytes('file', bytes,
+          filename: filename,
+          contentType: evidenceContentType(filename, bytes)));
     if (incidentId != null && incidentId.trim().isNotEmpty) {
       request.fields['incident_id'] = incidentId.trim();
     }

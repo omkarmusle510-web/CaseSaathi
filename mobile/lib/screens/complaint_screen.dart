@@ -28,6 +28,7 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
   final _chronology = TextEditingController();
   final _userStatement = TextEditingController();
   String? _loadedCaseId;
+  bool _statementLoaded = false;
   Set<String> _selectedEvidenceIds = <String>{};
   bool _exporting = false;
 
@@ -46,6 +47,7 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
     ]) {
       draftController.addListener(_draftChanged);
     }
+    _userStatement.addListener(_persistStatement);
     _syncCase(controller.selectedCase, controller.workspace);
   }
 
@@ -71,6 +73,7 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
     ]) {
       draftController.removeListener(_draftChanged);
     }
+    _userStatement.removeListener(_persistStatement);
     _documentTitle.dispose();
     _authorName.dispose();
     _recipient.dispose();
@@ -480,8 +483,23 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
         .toList();
     _chronology.text =
         _generatedDraft(selectedCase, incidents, events, evidence);
+    _statementLoaded = false;
     _userStatement.clear();
     _selectedEvidenceIds = evidence.map((item) => item.evidenceId).toSet();
+    if (id == null) return;
+    controller.draftStore.load(id).then((saved) {
+      if (!mounted || _loadedCaseId != id) return;
+      _userStatement.text = saved;
+      _statementLoaded = true;
+    }, onError: (Object _) {
+      // An unreadable stored draft must not be overwritten by new typing.
+    });
+  }
+
+  void _persistStatement() {
+    final id = _loadedCaseId;
+    if (!_statementLoaded || id == null) return;
+    controller.draftStore.save(id, _userStatement.text);
   }
 
   List<String> _reviewFlags(
@@ -542,9 +560,11 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
           .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '-')
           .toLowerCase();
       final filename = '${safeName.isEmpty ? 'zenom-draft' : safeName}.txt';
-      final path = await FilePicker.platform.saveFile(
-          fileName: filename,
-          bytes: Uint8List.fromList(utf8.encode(_composeDraft(selectedCase))));
+      final path = await controller.runExternalInteraction(() =>
+          FilePicker.platform.saveFile(
+              fileName: filename,
+              bytes: Uint8List.fromList(
+                  utf8.encode(_composeDraft(selectedCase)))));
       if (mounted && path != null && path.isNotEmpty) {
         controller.setNotice(
             'Draft exported to $path. Review it before sharing.',

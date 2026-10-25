@@ -78,15 +78,22 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
   }
 
   String _contactStatusText(TrustedContact contact) {
-    if (contact.status == 'revoked' || contact.state == 'revoked') return 'Revoked';
+    if (contact.status == 'revoked' || contact.state == 'revoked') {
+      return 'Revoked';
+    }
     if (contact.recipientLinked || contact.state == 'linked') return 'Linked';
-    if (contact.state == 'pending_request' || contact.recipientMatched) return 'Pending in-app request';
-    return 'Invited by email';
+    if (contact.state == 'pending_request' || contact.recipientMatched) {
+      return 'Pending in-app request';
+    }
+    if ((contact.email ?? '').isNotEmpty) return 'Invitation pending (email)';
+    return 'Pending — no Zenom account linked';
   }
 
   String _phoneStatusText(TrustedContact contact) {
     if (contact.phone.isEmpty) return 'No phone stored';
-    return contact.phoneVerified ? '${contact.phone} (verified)' : '${contact.phone} (unverified)';
+    return contact.phoneVerified
+        ? '${contact.phone} (verified)'
+        : '${contact.phone} (unverified)';
   }
 
   @override
@@ -119,7 +126,8 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                   icon: const Icon(Icons.refresh, size: 19),
                   tooltip: 'Refresh'),
               child: contacts.isEmpty
-                  ? const Text('No trusted contacts added yet. Your workspace works normally without Trusted Circle contacts.',
+                  ? const Text(
+                      'No trusted contacts added yet. Your workspace works normally without Trusted Circle contacts.',
                       style: TextStyle(color: ZenomColors.muted, fontSize: 11))
                   : Column(
                       children: contacts
@@ -203,9 +211,17 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                             : 'Send request or invitation'))),
                 if (_invitationUrl.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 12),
-                  const Align(alignment: Alignment.centerLeft, child: Text('Expiring invitation link', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700))),
-                  SelectableText(_invitationUrl, style: const TextStyle(color: ZenomColors.muted, fontSize: 10)),
-                  const Text('Only the invited email address can accept this link. It does not verify a phone number or grant workspace access.', style: TextStyle(color: ZenomColors.muted, fontSize: 10)),
+                  const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Expiring invitation link',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700))),
+                  SelectableText(_invitationUrl,
+                      style: const TextStyle(
+                          color: ZenomColors.muted, fontSize: 10)),
+                  const Text(
+                      'Only the invited email address can accept this link. It does not verify a phone number or grant workspace access.',
+                      style: TextStyle(color: ZenomColors.muted, fontSize: 10)),
                 ],
               ]),
             ),
@@ -215,7 +231,8 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
               title: 'Emergency alerts stay inside Zenom',
               child: Text(
                   'No SMS, WhatsApp, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.',
-                  style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+                  style: TextStyle(
+                      color: ZenomColors.muted, fontSize: 11, height: 1.5)),
             ),
             const SizedBox(height: 14),
             ZenomPanel(
