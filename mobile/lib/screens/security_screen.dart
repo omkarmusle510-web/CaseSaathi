@@ -5,6 +5,7 @@ import '../models.dart';
 import '../session_controller.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'trusted_circle_screen.dart';
 
 class SecurityUnavailableScreen extends StatelessWidget {
   const SecurityUnavailableScreen({super.key, required this.controller});
@@ -333,6 +334,9 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                             ],
                           ),
                         ),
+                      const SizedBox(height: 14),
+                      IncomingTrustedRequestsPanel(
+                          controller: widget.controller),
                     ],
                   ),
                 ),

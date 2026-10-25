@@ -73,6 +73,33 @@ void main() {
       expect(result.locked, isTrue);
       expect(result.eventId, 'event-2');
     });
+
+    test('incoming Trusted Circle requests keep pending distinct from linked',
+        () {
+      final status = SecurityStatus.fromJson(<String, dynamic>{
+        'incomingRequests': <dynamic>[
+          <String, dynamic>{
+            'id': 'c1',
+            'name': 'Asha',
+            'relationship': 'Sister',
+            'status': 'pending',
+            'recipientLinked': false,
+          },
+          <String, dynamic>{
+            'id': 'c2',
+            'status': 'accepted',
+            'recipientLinked': true,
+          },
+          <String, dynamic>{'name': 'No id'},
+        ],
+      });
+      expect(status.incomingRequests.map((r) => r.id), <String>['c1', 'c2']);
+      expect(status.incomingRequests.first.recipientLinked, isFalse);
+      expect(status.incomingRequests.last.recipientLinked, isTrue);
+      expect(status.incomingRequests.last.name, isNotEmpty);
+      expect(SecurityStatus.fromJson(<String, dynamic>{}).incomingRequests,
+          isEmpty);
+    });
   });
 
   group('evidenceContentType', () {

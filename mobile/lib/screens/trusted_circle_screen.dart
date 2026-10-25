@@ -116,6 +116,7 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                 style: TextStyle(
                     color: ZenomColors.muted, fontSize: 12, height: 1.55)),
             const SizedBox(height: 16),
+            IncomingTrustedRequestsPanel(controller: widget.controller),
             ZenomPanel(
               eyebrow: 'CONTACTS',
               title: 'Trusted Circle contacts',
@@ -257,6 +258,74 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+class IncomingTrustedRequestsPanel extends StatelessWidget {
+  const IncomingTrustedRequestsPanel({super.key, required this.controller});
+
+  final ZenomController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final requests = controller.securityStatus?.incomingRequests ??
+        const <IncomingTrustedRequest>[];
+    if (requests.isEmpty) return const SizedBox.shrink();
+    final busy = controller.securityBusy;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: ZenomPanel(
+        eyebrow: 'INCOMING REQUESTS',
+        title: 'Trusted Circle requests for your account',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+                'Explicitly accept a request while signed in to your own Zenom account to receive event-specific in-app emergency notifications. Accepting never exposes your private workspace.',
+                style: TextStyle(
+                    color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+            for (final request in requests)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(request.name,
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w700)),
+                          Text(
+                              '${request.relationship.isEmpty ? 'Trusted Circle request' : request.relationship} · ${request.recipientLinked ? 'Active and linked to your account' : 'Awaiting your explicit acceptance'}',
+                              style: const TextStyle(
+                                  color: ZenomColors.muted, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                    if (!request.recipientLinked)
+                      TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => controller.respondToTrustedRequest(
+                                  request.id,
+                                  accept: true),
+                          child: const Text('Accept')),
+                    TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => controller.respondToTrustedRequest(
+                                request.id,
+                                accept: false),
+                        child: Text(
+                            request.recipientLinked ? 'Leave' : 'Decline')),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

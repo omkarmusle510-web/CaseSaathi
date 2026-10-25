@@ -214,6 +214,14 @@ class ZenomRepository implements NotificationApi {
     return RecoveryStatus.maybeFromJson(data);
   }
 
+  Future<JsonMap> respondToTrustedRequest(String contactId,
+      {required bool accept}) {
+    return _invoke('security', <String, dynamic>{
+      'action': accept ? 'accept_request' : 'decline_request',
+      'contactId': contactId,
+    });
+  }
+
   Future<PinVerificationResult> redeemEmergencyRecoveryCode(String code) async {
     final data = await _invoke('security',
         <String, dynamic>{'action': 'redeem_recovery', 'code': code});

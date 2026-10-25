@@ -595,6 +595,28 @@ class TrustedContact {
       );
 }
 
+class IncomingTrustedRequest {
+  const IncomingTrustedRequest({
+    required this.id,
+    required this.name,
+    required this.relationship,
+    required this.recipientLinked,
+  });
+
+  final String id;
+  final String name;
+  final String relationship;
+  final bool recipientLinked;
+
+  factory IncomingTrustedRequest.fromJson(JsonMap json) =>
+      IncomingTrustedRequest(
+        id: stringValue(json['id']),
+        name: stringValue(json['name'], 'Trusted Circle contact'),
+        relationship: stringValue(json['relationship']),
+        recipientLinked: json['recipientLinked'] == true,
+      );
+}
+
 class SecurityStatus {
   const SecurityStatus({
     required this.pinConfigured,
@@ -604,6 +626,7 @@ class SecurityStatus {
     required this.locked,
     required this.recipientOnly,
     required this.contacts,
+    this.incomingRequests = const <IncomingTrustedRequest>[],
     this.recovery,
   });
 
@@ -614,6 +637,7 @@ class SecurityStatus {
   final bool locked;
   final bool recipientOnly;
   final List<TrustedContact> contacts;
+  final List<IncomingTrustedRequest> incomingRequests;
   final RecoveryStatus? recovery;
 
   factory SecurityStatus.fromJson(JsonMap json) => SecurityStatus(
@@ -626,6 +650,10 @@ class SecurityStatus {
         recipientOnly: json['recipientOnly'] == true,
         contacts:
             mapList(json['contacts']).map(TrustedContact.fromJson).toList(),
+        incomingRequests: mapList(json['incomingRequests'])
+            .map(IncomingTrustedRequest.fromJson)
+            .where((item) => item.id.isNotEmpty)
+            .toList(),
         recovery: RecoveryStatus.maybeFromJson(json['recovery']),
       );
 }

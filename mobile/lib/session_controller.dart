@@ -296,6 +296,36 @@ class ZenomController extends ChangeNotifier {
     }
   }
 
+  Future<void> respondToTrustedRequest(String contactId,
+      {required bool accept}) async {
+    securityBusy = true;
+    notice = null;
+    notifyListeners();
+    try {
+      final result =
+          await repository.respondToTrustedRequest(contactId, accept: accept);
+      securityStatus = SecurityStatus.fromJson(result);
+      setNotice(
+          stringValue(
+              result['message'],
+              accept
+                  ? 'Trusted Circle request accepted.'
+                  : 'Trusted Circle request declined.'),
+          accept ? NoticeType.success : NoticeType.info);
+    } catch (error) {
+      setNotice(
+          _message(
+              error,
+              accept
+                  ? 'The Trusted Circle request could not be accepted.'
+                  : 'The Trusted Circle request could not be declined.'),
+          NoticeType.error);
+    } finally {
+      securityBusy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> revokeTrustedContact(String contactId) async {
     securityBusy = true;
     notice = null;

@@ -6,6 +6,7 @@ import '../widgets.dart';
 import 'app_shell.dart';
 import 'security_screen.dart';
 import 'notification_screen.dart';
+import 'trusted_circle_screen.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.controller});
@@ -122,7 +123,15 @@ class _RecipientOnlyScreenState extends State<RecipientOnlyScreen> {
               tooltip: 'Sign out')
         ],
       ),
-      body: NotificationScreen(controller: widget.controller),
+      body: Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: IncomingTrustedRequestsPanel(controller: widget.controller),
+          ),
+          Expanded(child: NotificationScreen(controller: widget.controller)),
+        ],
+      ),
     );
   }
 }

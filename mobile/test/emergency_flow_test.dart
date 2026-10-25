@@ -76,6 +76,30 @@ class _FakeRepository extends ZenomRepository {
   @override
   Future<StorageStatus> getStorageStatus() async =>
       throw const ZenomRepositoryException('Storage unavailable in tests.');
+
+  final List<String> requestResponses = <String>[];
+
+  @override
+  Future<JsonMap> respondToTrustedRequest(String contactId,
+      {required bool accept}) async {
+    requestResponses.add('${accept ? 'accept' : 'decline'}:$contactId');
+    return <String, dynamic>{
+      'status': accept ? 'accepted' : 'declined',
+      'message': accept ? 'Request accepted.' : 'Request declined.',
+      'pinConfigured': true,
+      'setupComplete': true,
+      'contacts': <dynamic>[],
+      'incomingRequests': <dynamic>[
+        if (accept)
+          <String, dynamic>{
+            'id': contactId,
+            'name': 'Asha',
+            'status': 'accepted',
+            'recipientLinked': true,
+          },
+      ],
+    };
+  }
 }
 
 SecurityStatus _status() => SecurityStatus.fromJson(<String, dynamic>{
@@ -218,5 +242,22 @@ void main() {
     expect(controller.unlocked, isTrue);
     expect(controller.emergencyRecovery, isNull);
     expect(repository.token, 'recovered-token');
+  });
+
+  test('accepting and declining a Trusted Circle request refreshes status',
+      () async {
+    final (:controller, :repository) = _unlockedController();
+
+    await controller.respondToTrustedRequest('contact-1', accept: true);
+    expect(repository.requestResponses, <String>['accept:contact-1']);
+    expect(controller.securityStatus!.incomingRequests.single.recipientLinked,
+        isTrue);
+    expect(controller.notice!.message, 'Request accepted.');
+    expect(controller.securityBusy, isFalse);
+
+    await controller.respondToTrustedRequest('contact-1', accept: false);
+    expect(controller.securityStatus!.incomingRequests, isEmpty);
+    expect(controller.securityStatus!.setupComplete, isTrue);
+    expect(controller.notice!.message, 'Request declined.');
   });
 }
