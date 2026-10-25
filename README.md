@@ -122,7 +122,9 @@ The emergency recovery migration is
 phone fields and a server-only, short-lived, single-use recovery-code store. The
 recovery path currently uses the configured server email provider only; phone
 numbers are not treated as an SMS delivery mechanism, and no code is reported
-as sent unless the provider returns a delivery identifier.
+as provider-accepted unless the provider returns a delivery identifier. A
+provider-accepted email is not the same as confirmed mailbox delivery; the
+locked user can enter the code only if the contact actually receives it.
 
 The forward workflow hardening migration is `202610130004_case_workflow_hardening.sql`.
 It strengthens case/incident/evidence ownership checks, preserves evidence IDs
@@ -221,6 +223,13 @@ During first app-lock setup, the user may also provide an optional international
 phone number for their registration profile. It is stored as unverified contact
 information until a separate verification flow succeeds; existing accounts and
 email authentication do not depend on it.
+
+Settings → Security → Profile / Personal Information reads the same
+`zenom_security_profiles.phone_e164` field, shows a masked value by default, and
+requires an explicit reveal action to request the full value from the protected
+backend. If migration `202610250015_emergency_recovery.sql` has not been
+applied, the UI reports that dependency instead of claiming the number was
+saved.
 
 When adding a Trusted Circle contact (display name, email address, optional
 unverified international phone number, and optional relationship label):

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { acceptTrustedInvitation } from "./lib/api.js";
+import { acceptTrustedInvitation, getProfile, updateProfilePhone } from "./lib/api.js";
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { getInvitationTokenFromLocation, scrubInvitationUrl, TrustedContactChannelSummary } from "./notifications.jsx";
 
@@ -105,6 +105,7 @@ export function EmergencyRecoveryScreen({ recovery, busy, error, onSubmitCode, o
           <h1>App remains locked.</h1>
           <p className="lede">Lockdown protects the current app session. It does not contact emergency services or grant a Trusted Circle contact access to your records.</p>
           <div className={`notice ${status === "code_sent" ? "info" : status === "success" ? "success" : "warning"}`} role="status">{message}</div>
+          {recovery?.errorCode ? <p className="microcopy">Recovery status: {recovery.errorCode}</p> : null}
           {canEnterCode ? (
             <form onSubmit={submit}>
               <SecurityField label="Eight-digit recovery code" hint="Enter the code received by the eligible Trusted Circle contact. The code is single-use and only unlocks this emergency lock state.">
@@ -119,6 +120,99 @@ export function EmergencyRecoveryScreen({ recovery, busy, error, onSubmitCode, o
         </div>
       </div>
     </div>
+  );
+}
+
+export function ProfilePersonalInformation({ canOperate = false, initialProfile = null, onProfileChanged }) {
+  const [profile, setProfile] = useState(initialProfile);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [revealed, setRevealed] = useState(false);
+  const [state, setState] = useState({ status: "idle", error: null, message: "" });
+  const [busy, setBusy] = useState(false);
+
+  async function load(reveal = false) {
+    if (!canOperate) return;
+    setBusy(true);
+    setState({ status: "loading", error: null, message: "" });
+    try {
+      const next = await getProfile({ reveal });
+      setProfile(next);
+      setRevealed(next?.revealed === true);
+      setState({ status: "ready", error: null, message: "" });
+    } catch (error) {
+      setState({ status: "error", error: error?.message || "Profile information could not be loaded.", message: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!canOperate) {
+      setProfile(initialProfile || null);
+      setRevealed(false);
+      setState({ status: "idle", error: null, message: "" });
+      return;
+    }
+    void load(false);
+    // The profile is intentionally refreshed only when the authenticated,
+    // unlocked account changes; reveal remains an explicit user action.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canOperate]);
+
+  async function save(event) {
+    event.preventDefault();
+    if (!canOperate || busy) return;
+    setBusy(true);
+    setState({ status: "saving", error: null, message: "" });
+    try {
+      const next = await updateProfilePhone(phoneInput);
+      setProfile(next);
+      setPhoneInput("");
+      setRevealed(false);
+      setState({ status: "ready", error: null, message: phoneInput.trim() ? "Your phone number was saved as unverified profile information." : "Your saved phone number was removed." });
+      onProfileChanged?.(next);
+    } catch (error) {
+      setState({ status: "error", error: error?.message || "The profile phone number could not be saved.", message: "" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const phoneStatus = profile?.phoneStatus === "verified" ? "Verified" : profile?.phoneStatus === "unverified" ? "Unverified" : "Not added";
+  const displayedPhone = revealed ? profile?.phone : profile?.maskedPhone || profile?.phone;
+
+  return (
+    <section className="panel pad" id="profile-personal-information">
+      <div className="panel-header">
+        <div>
+          <p className="eyebrow">PROFILE / PERSONAL INFORMATION</p>
+          <h2>Your phone number</h2>
+          <div className="panel-subtitle">This number belongs only to your signed-in profile. Saving a number does not verify ownership.</div>
+        </div>
+        <span className={`status ${phoneStatus === "Verified" ? "green" : phoneStatus === "Unverified" ? "amber" : "neutral"}`}>{phoneStatus}</span>
+      </div>
+      {!canOperate ? <div className="empty-state">Unlock the app to view or update personal information.</div> : profile?.phoneFieldsAvailable === false ? (
+        <div className="notice warning" role="alert">Phone profile storage is not available in this deployment yet. Apply migration <code>202610250015_emergency_recovery.sql</code> before saving a number.</div>
+      ) : (
+        <>
+          <div className="settings-row">
+            <div>
+              <strong>{displayedPhone || "No phone number saved"}</strong>
+              <p>{phoneStatus === "Not added" ? "No number is associated with this profile." : phoneStatus === "Verified" ? "Phone ownership was verified by a supported verification flow." : "Saved as profile information; ownership has not been verified."}</p>
+            </div>
+            {profile?.phone ? <button className="button secondary small" type="button" onClick={() => void load(!revealed)} disabled={busy}>{revealed ? "Hide number" : "Reveal number"}</button> : null}
+          </div>
+          {state.error ? <div className="notice error" role="alert">{state.error}</div> : null}
+          {state.message ? <div className="notice success" role="status">{state.message}</div> : null}
+          <form onSubmit={save}>
+            <SecurityField label="Add or update phone number" hint="Use international format such as +919876543210. Leave blank to remove the saved number.">
+              <input inputMode="tel" autoComplete="tel" value={phoneInput} onChange={(event) => { setPhoneInput(event.target.value); setState((current) => ({ ...current, error: null, message: "" })); }} disabled={busy} placeholder="+919876543210" />
+            </SecurityField>
+            <button className="button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save phone number"}</button>
+          </form>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -286,6 +380,11 @@ export function TrustedCircleView({
     setFormBusy(false);
     if (!result) return;
 
+    if (result.status === "error") {
+      setNotice({ type: "error", message: result.message || "The Trusted Circle contact could not be saved." });
+      return;
+    }
+
     if (result.status === "email_fallback_required") {
       setNotice({
         type: "warning",
@@ -336,14 +435,16 @@ export function TrustedCircleView({
     if (!onSetDiscoveryPreferences) return;
     setFormBusy(true);
     setNotice(null);
-    await onSetDiscoveryPreferences({
+    const result = await onSetDiscoveryPreferences({
       discoverableByEmail: discovery.discoverableByEmail,
       discoverableByPhone: Boolean(discoveryPhone.trim()),
       discoveryPhone: discoveryPhone.trim(),
     });
     setFormBusy(false);
-    setDiscoveryPhone("");
-    setNotice({ type: "success", message: "Discovery preferences updated. Phone numbers remain unverified contact information." });
+    if (result?.status !== "error") setDiscoveryPhone("");
+    setNotice(result?.status === "error"
+      ? { type: "error", message: result.message || "Discovery preferences could not be saved." }
+      : { type: "success", message: "Discovery preferences updated. Phone numbers remain unverified contact information." });
   }
 
   return (

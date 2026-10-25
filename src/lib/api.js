@@ -157,6 +157,14 @@ export async function getSecurityStatus() {
   return invokeEdgeFunction("security", { action: "status" });
 }
 
+export async function getProfile({ reveal = false } = {}) {
+  return invokeEdgeFunction("security", { action: "profile", reveal });
+}
+
+export async function updateProfilePhone(phone) {
+  return invokeEdgeFunction("security", { action: "update_profile_phone", phone });
+}
+
 export async function setupAppPin({ pin, confirmation, phone = "", locationConsent = false, discoverableByEmail = true }) {
   const result = await invokeEdgeFunction("security", {
     action: "setup_pin",

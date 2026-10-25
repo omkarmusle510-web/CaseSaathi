@@ -27,7 +27,7 @@ test("emergency recovery codes are numeric, unpredictable-length inputs are reje
       return new Response(JSON.stringify({ id: "recovery-message-1" }), { status: 200 });
     }) as unknown as typeof fetch,
   });
-  assert.equal(sent.status, "sent");
+  assert.equal(sent.status, "provider_accepted");
   assert.equal(sent.providerMessageId, "recovery-message-1");
   assert.match(requestBody, /12345678/);
   assert.doesNotMatch(sent.message, /12345678/);
@@ -59,10 +59,18 @@ test("recovery migration binds codes to the active lock, consumes them atomicall
   assert.match(securitySource, /case "redeem_recovery"/);
   assert.match(securitySource, /sendTrustedCircleRecoveryEmail/);
   assert.match(securitySource, /No eligible linked Trusted Circle contact is available/);
-  assert.match(securitySource, /Recovery delivery could not be prepared/);
+  assert.match(securitySource, /The recovery service is unavailable/);
+  assert.match(securitySource, /recovery_state_unavailable/);
+  assert.match(securitySource, /eventStatus: data\.eventId \? "recorded"/);
   assert.match(appSource, /no linked Trusted Circle contacts are configured/);
   assert.match(apiSource, /export async function redeemEmergencyRecoveryCode/);
+  assert.match(apiSource, /export async function getProfile/);
+  assert.match(apiSource, /export async function updateProfilePhone/);
   assert.match(appSource, /EmergencyRecoveryScreen/);
+  assert.match(appSource, /setNotice\(null\);/);
+  assert.match(appSource, /ProfilePersonalInformation/);
+  assert.match(securitySource, /case "profile"/);
+  assert.match(securitySource, /case "update_profile_phone"/);
 });
 
 test("the shared evidence invocation carries the in-memory app-unlock header and window blur does not relock uploads", () => {

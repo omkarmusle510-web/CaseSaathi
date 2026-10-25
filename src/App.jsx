@@ -35,6 +35,7 @@ import {
   AppLockScreen,
   EmergencyRecoveryScreen,
   IncomingTrustedRequestsPanel,
+  ProfilePersonalInformation,
   SecurityErrorScreen,
   SecurityLoadingScreen,
   SecuritySetupGate,
@@ -668,13 +669,23 @@ function ComplaintBuilderView({ workspace, selectedCaseId, selectedCase, onSelec
   );
 }
 
-function PrivacyView({ session }) {
+function PrivacyView({ session, canOperate, security }) {
   const [privacyPreview, setPrivacyPreview] = useState(true);
   const [discreetNotifications, setDiscreetNotifications] = useState(true);
   const [securityNote, setSecurityNote] = useState(false);
   return (
     <>
       <section className="page-heading"><div><p className="eyebrow">SETTINGS / SECURITY &amp; PRIVACY</p><h1>Settings &amp; security</h1><p className="lede">Manage your app security, optional Trusted Circle contacts, screen privacy preferences, and account boundaries.</p></div></section>
+      <ProfilePersonalInformation
+        canOperate={canOperate}
+        initialProfile={{
+          phone: security?.profilePhone || null,
+          maskedPhone: security?.profilePhone || null,
+          phoneStatus: security?.profilePhoneVerified ? "verified" : security?.profilePhone ? "unverified" : "not_added",
+          phoneVerified: security?.profilePhoneVerified === true,
+          phoneFieldsAvailable: security?.profilePhoneFieldsAvailable !== false,
+        }}
+      />
       <div className="settings-layout"><section className="panel pad"><div className="panel-header"><div><h2>Discreet use</h2><div className="panel-subtitle">Adjust what is visible while you are in the workspace.</div></div><div className="stat-icon"><Icon name="eye" size={18} /></div></div><div className="settings-row"><div><strong>Privacy-conscious previews</strong><p>Prefer neutral case labels and avoid showing case detail in crowded views.</p></div><button className="switch" role="switch" aria-checked={privacyPreview} onClick={() => setPrivacyPreview((value) => !value)} aria-label="Toggle privacy-conscious previews"><span /></button></div><div className="settings-row"><div><strong>Discreet notifications</strong><p>Prefer generic notification text over incident descriptions. Notification delivery is not connected here.</p></div><button className="switch" role="switch" aria-checked={discreetNotifications} onClick={() => setDiscreetNotifications((value) => !value)} aria-label="Toggle discreet notifications"><span /></button></div></section><section className="panel pad"><div className="panel-header"><div><h2>Session and security</h2><div className="panel-subtitle">Security controls need real backend enforcement.</div></div><div className="stat-icon"><Icon name="lock" size={18} /></div></div><div className="settings-row"><div><strong>Authenticated session</strong><p>{session?.user?.email || "No authenticated session. Sign in from the top bar to use protected case operations."}</p></div><span className={`status ${session ? "green" : "amber"}`}>{session ? "Connected" : "Not connected"}</span></div><div className="settings-row"><div><strong>Workspace pause</strong><p>Quick exit changes the visible screen only. It does not clear browser history, downloads, cached files, or protect content at the operating-system level.</p></div><button className="button secondary" type="button" onClick={() => setSecurityNote((value) => !value)}>{securityNote ? "Hide boundary" : "Review boundary"}</button></div>{securityNote ? <div className="notice warning"><Icon name="alert" size={15} /><span>Visual concealment is not encryption or a secure lock. Use your device and account security controls for those protections.</span></div> : null}</section></div>
     </>
   );
@@ -771,6 +782,9 @@ export default function App() {
 
   function navigate(view) {
     setQuickExit(false);
+    // Notices from a form are scoped to that route. Do not carry a phone
+    // validation error into Inbox or another unrelated page.
+    setNotice(null);
     setActiveView(view);
     if (typeof window !== "undefined" && window.location.hash !== `#${view}`) window.history.replaceState(null, "", `#${view}`);
   }
@@ -818,7 +832,7 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const onHashChange = () => setActiveView(getInitialView());
+    const onHashChange = () => { setNotice(null); setActiveView(getInitialView()); };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
@@ -829,6 +843,7 @@ export default function App() {
     try {
       const data = await getSecurityStatus();
       setSecurityState({ status: "ready", data: data || null, error: null });
+      if (data?.recovery) setEmergencyRecovery(data.recovery);
       return data;
     } catch (error) {
       setSecurityState({ status: "error", data: null, error: error.message || "Security setup could not be checked." });
@@ -924,9 +939,8 @@ export default function App() {
       return result;
     } catch (error) {
       const message = error.message || "The trusted contact invitation failed.";
-      setNotice({ type: "error", message });
       setSecurityState((current) => ({ ...current, error: message }));
-      return null;
+      return { status: "error", message };
     } finally {
       setSecurityBusy(false);
     }
@@ -964,7 +978,7 @@ export default function App() {
       const data = await setTrustedDiscoveryPreferences(preferences);
       setSecurityState({ status: "ready", data, error: null });
     } catch (error) {
-      setNotice({ type: "error", message: error.message || "Discovery preferences could not be saved." });
+      return { status: "error", message: error.message || "Discovery preferences could not be saved." };
     } finally {
       setSecurityBusy(false);
     }
@@ -1357,7 +1371,7 @@ export default function App() {
          {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
          {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
          {activeView === "trusted-circle" ? <TrustedCircleView security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onAcceptRequest={handleAcceptRequest} onDeclineRequest={handleDeclineRequest} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onSetDiscoveryPreferences={handleSetDiscoveryPreferences} onRefresh={refreshSecurity} /> : null}
-           {activeView === "privacy" ? <><PrivacyView session={session} /><TrustedCircleView embedded security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onAcceptRequest={handleAcceptRequest} onDeclineRequest={handleDeclineRequest} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onSetDiscoveryPreferences={handleSetDiscoveryPreferences} onRefresh={refreshSecurity} /><NotificationPreferencesPanel canOperate={canOperate} accountKey={session?.user?.id || ""} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
+           {activeView === "privacy" ? <><PrivacyView session={session} canOperate={canOperate} security={security} /><TrustedCircleView embedded security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onAcceptRequest={handleAcceptRequest} onDeclineRequest={handleDeclineRequest} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onSetDiscoveryPreferences={handleSetDiscoveryPreferences} onRefresh={refreshSecurity} /><NotificationPreferencesPanel canOperate={canOperate} accountKey={session?.user?.id || ""} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
         {activeView === "storage-admin" ? <StorageAdminView storageStatus={storageStatus} storageState={storageState} onRefresh={refreshStorageStatus} onConnect={handleConnect} onDisconnect={handleDisconnect} busy={busy} /> : null}
         </main>
          <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>

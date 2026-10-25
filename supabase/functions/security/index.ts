@@ -34,6 +34,7 @@ type SecurityProfile = {
   location_consent: boolean;
   phone_e164?: string | null;
   phone_verified_at?: string | null;
+  phone_fields_available?: boolean;
   discoverable_by_email?: boolean;
   discoverable_by_phone?: boolean;
   discovery_phone_e164?: string | null;
@@ -78,8 +79,27 @@ function optionalString(body: Body, field: string, maxLength = 2000): string {
 
 // PostgREST errors may expose schema or privilege diagnostics, but never credentials.
 function dbFailure(message: string, error: { code?: string; message?: string }): Error {
-  console.error("security database error", error.code ?? "unknown", error.message ?? "");
+  console.error("security database error", error.code ?? "unknown");
   return new Error(error.code ? `${message} (database code ${error.code})` : message);
+}
+
+function safeDatabaseCode(error: unknown): string {
+  const code = typeof error === "object" && error !== null && "code" in error
+    ? String((error as { code?: unknown }).code || "")
+    : "";
+  return /^[A-Z0-9_]{3,40}$/.test(code) ? code : "unknown";
+}
+
+class RecoveryOperationError extends Error {
+  readonly errorCode: string;
+  readonly retryable: boolean;
+
+  constructor(errorCode: string, message: string, retryable = true) {
+    super(message);
+    this.name = "RecoveryOperationError";
+    this.errorCode = errorCode;
+    this.retryable = retryable;
+  }
 }
 
 function contactState(contact: ContactRow): "linked" | "pending_request" | "invited" | "revoked" {
@@ -129,8 +149,23 @@ async function loadProfile(db: Database, ownerId: string): Promise<SecurityProfi
     .select("owner_id,pin_salt,pin_hash,pin_iterations,consecutive_failures,lockout_until,location_consent,phone_e164,phone_verified_at,discoverable_by_email,discoverable_by_phone,discovery_phone_e164,discovery_phone_verified_at")
     .eq("owner_id", ownerId)
     .maybeSingle();
-  if (result.error) throw dbFailure("Security configuration could not be checked.", result.error);
-  return result.data as SecurityProfile | null;
+  if (!result.error) {
+    return result.data ? { ...(result.data as SecurityProfile), phone_fields_available: true } : null;
+  }
+
+  // Keep existing accounts usable while the phone-profile migration is being
+  // rolled out. The fallback never invents a phone value; profile editing
+  // reports the deployment dependency explicitly instead.
+  const missingPhoneSchema = safeDatabaseCode(result.error) === "PGRST204"
+    || /phone_e164|phone_verified_at|column .* does not exist/i.test(String(result.error.message || ""));
+  if (!missingPhoneSchema) throw dbFailure("Security configuration could not be checked.", result.error);
+  const legacy = await db
+    .from("zenom_security_profiles")
+    .select("owner_id,pin_salt,pin_hash,pin_iterations,consecutive_failures,lockout_until,location_consent,discoverable_by_email,discoverable_by_phone,discovery_phone_e164,discovery_phone_verified_at")
+    .eq("owner_id", ownerId)
+    .maybeSingle();
+  if (legacy.error) throw dbFailure("Security configuration could not be checked.", legacy.error);
+  return legacy.data ? { ...(legacy.data as SecurityProfile), phone_e164: null, phone_verified_at: null, phone_fields_available: false } : null;
 }
 
 async function loadContacts(db: Database, ownerId: string): Promise<ContactRow[]> {
@@ -207,6 +242,64 @@ async function latestInvitations(db: Database, contacts: ContactRow[]): Promise<
   return map;
 }
 
+async function loadEmergencyRecoveryStatus(db: Database, ownerId: string, profile: SecurityProfile | null): Promise<RecoveryResult | null> {
+  if (!profile?.lock_episode_id || !profile.lockout_until || new Date(profile.lockout_until).getTime() <= Date.now()) return null;
+  const event = await db
+    .from("emergency_events")
+    .select("id,expires_at")
+    .eq("owner_id", ownerId)
+    .eq("lock_episode_id", profile.lock_episode_id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (event.error) {
+    console.error("emergency recovery status failed", safeDatabaseCode(event.error));
+    return {
+      status: "recovery_state_unavailable",
+      message: "Emergency lockdown is active, but recovery status is unavailable. Verify the emergency recovery migration is applied.",
+      retryable: true,
+      errorCode: "recovery_state_unavailable",
+      deliveryStatus: "not_attempted",
+    };
+  }
+  if (!event.data?.id || new Date(String(event.data.expires_at)).getTime() <= Date.now()) return null;
+  const recovery = await db
+    .from("emergency_recovery_codes")
+    .select("delivery_status,expires_at,consumed_at,revoked_at,locked_at,last_error_code")
+    .eq("owner_id", ownerId)
+    .eq("event_id", String(event.data.id))
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (recovery.error) {
+    console.error("emergency recovery status failed", safeDatabaseCode(recovery.error));
+    return {
+      status: "recovery_state_unavailable",
+      message: "Emergency lockdown is active, but recovery status is unavailable. Verify the emergency recovery migration is applied.",
+      retryable: true,
+      errorCode: "recovery_state_unavailable",
+      deliveryStatus: "not_attempted",
+    };
+  }
+  if (!recovery.data) {
+    return {
+      status: "recovery_not_requested",
+      message: "Emergency lockdown is active. No recovery code request has been confirmed.",
+      retryable: true,
+      errorCode: "recovery_not_requested",
+      deliveryStatus: "not_attempted",
+    };
+  }
+  const row = recovery.data as Record<string, unknown>;
+  if (row.consumed_at) return { status: "recovery_consumed", message: "The recovery code was already used. The app remains locked.", retryable: false, errorCode: "recovery_consumed", deliveryStatus: "provider_accepted" };
+  if (row.revoked_at) return { status: "recovery_revoked", message: "The recovery code is no longer valid because the recovery relationship changed.", retryable: true, errorCode: "recovery_revoked", deliveryStatus: "provider_accepted" };
+  if (row.locked_at) return { status: "too_many_attempts", message: "Too many recovery attempts were made. The code is no longer usable.", retryable: true, errorCode: "recovery_too_many_attempts", deliveryStatus: "provider_accepted" };
+  if (new Date(String(row.expires_at)).getTime() <= Date.now()) return { status: "expired", message: "The recovery code has expired. Request a new code if delivery is available.", retryable: true, errorCode: "recovery_expired", deliveryStatus: "provider_accepted" };
+  if (row.delivery_status === "sent") return { status: "code_sent", message: "The email provider accepted the recovery message. Delivery to the contact's mailbox is not confirmed; enter the code if the contact receives it.", expiresAt: String(row.expires_at), retryable: true, errorCode: row.last_error_code ? String(row.last_error_code) : null, deliveryStatus: "provider_accepted" };
+  if (row.delivery_status === "unconfigured") return { status: "delivery_unavailable", message: "Recovery email delivery is not configured or the contact has no usable email address. No code was sent.", expiresAt: String(row.expires_at), retryable: false, errorCode: row.last_error_code ? String(row.last_error_code) : "email_provider_not_configured", deliveryStatus: "unconfigured" };
+  return { status: "delivery_failed", message: "The recovery email provider did not accept the request. The app remains locked.", expiresAt: String(row.expires_at), retryable: true, errorCode: row.last_error_code ? String(row.last_error_code) : "email_provider_rejected", deliveryStatus: "provider_rejected" };
+}
+
 async function enforceRateLimit(db: Database, actorId: string, action: string, window = "15 minutes", maxAttempts = 10) {
   const result = await db.rpc("zenom_check_trusted_circle_rate_limit", {
     p_actor_id: actorId,
@@ -258,12 +351,15 @@ async function securityStatus(db: Database, ownerId: string, userEmail: string |
       },
       profilePhone: null,
       profilePhoneVerified: false,
+      profilePhoneFieldsAvailable: false,
+      recovery: null,
       contacts: [],
       incomingRequests,
     };
   }
   const acceptedLinked = contacts.filter((contact) => contact.status === "accepted" && Boolean(contact.recipient_user_id && contact.linked_at));
   const locked = Boolean(profile?.lockout_until && new Date(profile.lockout_until).getTime() > Date.now());
+  const recovery = await loadEmergencyRecoveryStatus(db, ownerId, profile);
   return {
     pinConfigured: Boolean(profile),
     trustedContactCount: acceptedLinked.length,
@@ -283,6 +379,8 @@ async function securityStatus(db: Database, ownerId: string, userEmail: string |
     },
     profilePhone: profile?.phone_e164 ? maskPhone(profile.phone_e164) : null,
     profilePhoneVerified: Boolean(profile?.phone_verified_at),
+    profilePhoneFieldsAvailable: profile?.phone_fields_available !== false,
+    recovery,
     contacts: contacts.map((contact) => contactProjection(contact, invitations.get(contact.id) || null)),
     incomingRequests,
   };
@@ -318,7 +416,7 @@ async function setupPin(
     ? (current ? current.discoverable_by_email !== false : true)
     : body.discoverableByEmail === true;
   const nowIso = new Date().toISOString();
-  const result = await db.from("zenom_security_profiles").upsert({
+  const baseProfile = {
     owner_id: ownerId,
     pin_salt: secret.salt,
     pin_hash: secret.hash,
@@ -328,13 +426,22 @@ async function setupPin(
     lockout_until: null,
     lock_episode_id: null,
     location_consent: locationConsent,
-    phone_e164: profilePhone,
-    // Supplying a phone number does not verify ownership.
-    phone_verified_at: profilePhoneVerifiedAt,
     discoverable_by_email: discoverableByEmail,
     last_verified_at: nowIso,
     updated_at: nowIso,
-  }, { onConflict: "owner_id" });
+  };
+  const phoneFields = {
+    phone_e164: profilePhone,
+    // Supplying a phone number does not verify ownership.
+    phone_verified_at: profilePhoneVerifiedAt,
+  };
+  let result = await db.from("zenom_security_profiles").upsert(
+    current?.phone_fields_available === false ? baseProfile : { ...baseProfile, ...phoneFields },
+    { onConflict: "owner_id" },
+  );
+  if (result.error && /phone_e164|phone_verified_at|column .* does not exist/i.test(String(result.error.message || ""))) {
+    result = await db.from("zenom_security_profiles").upsert(baseProfile, { onConflict: "owner_id" });
+  }
   if (result.error) throw new Error("The app PIN could not be saved.");
   const appUnlockToken = await issueAppUnlockToken(db, ownerId);
   return {
@@ -379,6 +486,41 @@ async function setDiscoveryPreferences(db: Database, context: AuthenticatedConte
   }).eq("owner_id", ownerId);
   if (result.error) throw new Error("Trusted Circle discovery preferences could not be saved.");
   return securityStatus(db, ownerId, context.userEmail, context.emailVerified);
+}
+
+function profilePhoneView(profile: SecurityProfile | null, reveal = false) {
+  const phone = profile?.phone_e164 || null;
+  return {
+    phone: reveal ? phone : (phone ? maskPhone(phone) : null),
+    maskedPhone: phone ? maskPhone(phone) : null,
+    phoneStatus: !phone ? "not_added" : profile?.phone_verified_at ? "verified" : "unverified",
+    phoneVerified: Boolean(profile?.phone_verified_at),
+    phoneFieldsAvailable: profile?.phone_fields_available !== false,
+    revealed: Boolean(reveal && phone),
+  };
+}
+
+async function getProfile(db: Database, ownerId: string, body: Body) {
+  const profile = await loadProfile(db, ownerId);
+  return profilePhoneView(profile, body.reveal === true);
+}
+
+async function updateProfilePhone(db: Database, context: AuthenticatedContext, body: Body) {
+  const profile = await loadProfile(db, context.userId);
+  if (profile?.phone_fields_available === false) {
+    throw new RecoveryOperationError("profile_phone_migration_required", "Phone profile storage is not available yet. Apply migration 202610250015_emergency_recovery.sql before saving a profile phone number.", false);
+  }
+  const phone = normalizeOptionalPhone(body.phone);
+  const phoneVerifiedAt = phone && phone === profile?.phone_e164 ? (profile?.phone_verified_at || null) : null;
+  const result = await db
+    .from("zenom_security_profiles")
+    .update({ phone_e164: phone, phone_verified_at: phoneVerifiedAt, updated_at: new Date().toISOString() })
+    .eq("owner_id", context.userId);
+  if (result.error) {
+    console.error("profile phone update failed", safeDatabaseCode(result.error));
+    throw new RecoveryOperationError("profile_phone_update_failed", "The profile phone number could not be saved.");
+  }
+  return profilePhoneView({ ...(profile as SecurityProfile), phone_e164: phone, phone_verified_at: phoneVerifiedAt, phone_fields_available: true }, false);
 }
 
 async function findExistingContactForOwner(
@@ -753,7 +895,8 @@ async function verifyPin(db: Database, ownerId: string, body: Body) {
     status: data.status || "failed",
     locked: data.status === "lockout" || data.status === "locked",
     eventId: data.eventId || null,
-    alertStatus: data.eventId ? (notifiedRecipientCount > 0 ? "sent" : (data.alertStatus || "no_eligible_contacts")) : null,
+    eventStatus: data.eventId ? "recorded" : null,
+    alertStatus: data.eventId ? (notifiedRecipientCount > 0 ? "in_app_recorded" : (data.alertStatus || "no_eligible_contacts")) : null,
     notifiedRecipientCount,
     recovery,
     setupComplete: true,
@@ -817,6 +960,8 @@ type RecoveryResult = {
   message: string;
   expiresAt?: string | null;
   retryable?: boolean;
+  errorCode?: string | null;
+  deliveryStatus?: "not_attempted" | "unconfigured" | "provider_rejected" | "provider_accepted" | null;
 };
 
 async function recoveryDeliveryAddress(db: Database, recoveryId: string): Promise<string | null> {
@@ -825,18 +970,20 @@ async function recoveryDeliveryAddress(db: Database, recoveryId: string): Promis
     .select("contact_id")
     .eq("id", recoveryId)
     .maybeSingle();
-  if (contact.error || !contact.data?.contact_id) return null;
+  if (contact.error) throw new RecoveryOperationError("recovery_record_unavailable", "Recovery state could not be loaded. Verify the emergency recovery migration is applied.");
+  if (!contact.data?.contact_id) return null;
 
   const contactRow = await db
     .from("trusted_contacts")
     .select("email,recipient_user_id")
     .eq("id", String(contact.data.contact_id))
     .maybeSingle();
-  if (contactRow.error || !contactRow.data) return null;
+  if (contactRow.error) throw new RecoveryOperationError("recovery_contact_unavailable", "The recovery contact could not be checked.");
+  if (!contactRow.data) return null;
   const recipientId = typeof contactRow.data.recipient_user_id === "string" ? contactRow.data.recipient_user_id : "";
   if (recipientId) {
     const recipient = await db.auth.admin.getUserById(recipientId);
-    if (recipient.error) return null;
+    if (recipient.error) throw new RecoveryOperationError("recovery_contact_email_unavailable", "The linked recovery contact does not have a usable email address.", false);
     if (!recipient.data.user?.email_confirmed_at) return null;
     const email = recipient.data.user?.email;
     return typeof email === "string" && email.trim() ? email.trim().toLowerCase() : null;
@@ -849,7 +996,10 @@ async function updateRecoveryDelivery(db: Database, recoveryId: string, delivery
   const result = await db
     .from("emergency_recovery_codes")
     .update({
-      delivery_status: delivery.status,
+      // The existing schema stores the provider-accepted state as `sent`.
+      // The API separately exposes provider_accepted so it is not confused
+      // with confirmed mailbox delivery.
+      delivery_status: delivery.status === "provider_accepted" ? "sent" : delivery.status,
       provider: "email",
       provider_message_id: delivery.providerMessageId,
       last_error_code: delivery.errorCode,
@@ -858,11 +1008,18 @@ async function updateRecoveryDelivery(db: Database, recoveryId: string, delivery
     .eq("id", recoveryId)
     .is("consumed_at", null)
     .is("revoked_at", null);
-  if (result.error) throw new Error("Recovery delivery state could not be recorded.");
+  if (result.error) throw new RecoveryOperationError("recovery_delivery_state_unavailable", "Recovery delivery state could not be recorded.");
 }
 
 async function issueEmergencyRecovery(db: Database, ownerId: string): Promise<RecoveryResult> {
-  await enforceRateLimit(db, ownerId, "emergency_recovery_request", "15 minutes", 3);
+  try {
+    await enforceRateLimit(db, ownerId, "emergency_recovery_request", "15 minutes", 3);
+  } catch (error) {
+    if (/Too many Trusted Circle requests/i.test(error instanceof Error ? error.message : "")) {
+      throw new RecoveryOperationError("recovery_rate_limited", "Recovery delivery has been rate-limited. Wait a few minutes before trying again.");
+    }
+    throw new RecoveryOperationError("recovery_rate_limit_unavailable", "Recovery rate-limit state could not be verified.");
+  }
   const code = randomNumericCode();
   const expiresAt = new Date(Date.now() + EMERGENCY_RECOVERY_TTL_MINUTES * 60 * 1000).toISOString();
   const prepared = await db.rpc("zenom_prepare_emergency_recovery_code", {
@@ -870,7 +1027,13 @@ async function issueEmergencyRecovery(db: Database, ownerId: string): Promise<Re
     p_code_hash: await hashOpaqueValue(code),
     p_expires_at: expiresAt,
   });
-  if (prepared.error) throw new Error("Emergency recovery could not be prepared.");
+  if (prepared.error) {
+    console.error("emergency recovery preparation failed", safeDatabaseCode(prepared.error));
+    throw new RecoveryOperationError(
+      "recovery_service_unavailable",
+      "The recovery service is unavailable. Verify that the emergency recovery migration is applied and the security function is deployed.",
+    );
+  }
   const data = prepared.data && typeof prepared.data === "object" ? prepared.data as Record<string, unknown> : {};
   const status = String(data.status || "unavailable");
   if (status === "no_eligible_contact") {
@@ -878,6 +1041,8 @@ async function issueEmergencyRecovery(db: Database, ownerId: string): Promise<Re
       status: "no_eligible_recovery_contact",
       message: "No eligible linked Trusted Circle contact is available for recovery. The emergency lock remains active; no code was created.",
       retryable: false,
+      errorCode: "no_eligible_recovery_contact",
+      deliveryStatus: "not_attempted",
     };
   }
   if (status !== "prepared" || typeof data.recoveryId !== "string") {
@@ -885,6 +1050,8 @@ async function issueEmergencyRecovery(db: Database, ownerId: string): Promise<Re
       status: "no_active_lock",
       message: "The emergency lock state is no longer available for recovery. The app remains protected.",
       retryable: false,
+      errorCode: "no_active_lock",
+      deliveryStatus: "not_attempted",
     };
   }
 
@@ -896,18 +1063,22 @@ async function issueEmergencyRecovery(db: Database, ownerId: string): Promise<Re
       status: "delivery_unavailable",
       message: "The eligible Trusted Circle contact has no supported email delivery address. The app remains locked; no code was sent.",
       expiresAt: typeof data.expiresAt === "string" ? data.expiresAt : null,
-      retryable: true,
+      retryable: false,
+      errorCode: "recovery_email_address_unavailable",
+      deliveryStatus: "unconfigured",
     };
   }
 
   const delivery = await sendTrustedCircleRecoveryEmail({ to: address, code, expiresAt: typeof data.expiresAt === "string" ? data.expiresAt : expiresAt });
   await updateRecoveryDelivery(db, recoveryId, delivery);
-  if (delivery.status !== "sent") {
+  if (delivery.status !== "provider_accepted") {
     return {
       status: delivery.status === "unconfigured" ? "delivery_unavailable" : "delivery_failed",
       message: delivery.message,
       expiresAt: typeof data.expiresAt === "string" ? data.expiresAt : expiresAt,
-      retryable: true,
+      retryable: delivery.status !== "unconfigured",
+      errorCode: delivery.errorCode,
+      deliveryStatus: delivery.status === "unconfigured" ? "unconfigured" : "provider_rejected",
     };
   }
   return {
@@ -915,17 +1086,32 @@ async function issueEmergencyRecovery(db: Database, ownerId: string): Promise<Re
     message: delivery.message,
     expiresAt: typeof data.expiresAt === "string" ? data.expiresAt : expiresAt,
     retryable: true,
+    errorCode: null,
+    deliveryStatus: "provider_accepted",
   };
 }
 
 async function requestEmergencyRecovery(db: Database, ownerId: string): Promise<RecoveryResult> {
   try {
     return await issueEmergencyRecovery(db, ownerId);
-  } catch {
+  } catch (error) {
+    if (error instanceof RecoveryOperationError) {
+      console.error("emergency recovery operation failed", error.errorCode);
+      return {
+        status: error.errorCode === "recovery_rate_limited" ? "rate_limited" : "delivery_failed",
+        message: error.message,
+        retryable: error.retryable,
+        errorCode: error.errorCode,
+        deliveryStatus: "provider_rejected",
+      };
+    }
+    console.error("emergency recovery operation failed", "unexpected_error");
     return {
       status: "delivery_failed",
-      message: "Recovery delivery could not be prepared. The app remains locked; try again or use the normal app PIN after the lockout period.",
+      message: "Recovery delivery could not be completed. Verify the emergency recovery migration and server email configuration; the app remains locked.",
       retryable: true,
+      errorCode: "recovery_unexpected_failure",
+      deliveryStatus: "provider_rejected",
     };
   }
 }
@@ -963,14 +1149,15 @@ async function triggerManualEmergency(db: Database, ownerId: string, body: Body)
   const data = result.data as { status?: string; eventId?: string; alertStatus?: string; created?: boolean };
   let notifiedRecipientCount = 0;
   let recovery: RecoveryResult | null = null;
-  if (data.eventId && data.created !== false) {
+  if (data.eventId) {
     const summary = await processNotificationJobs(db, { ownerId, eventId: String(data.eventId) });
     notifiedRecipientCount = summary.created;
     recovery = await requestEmergencyRecovery(db, ownerId);
   }
   return {
     ...data,
-    alertStatus: data.alertStatus || (notifiedRecipientCount > 0 ? "sent" : "no_eligible_contacts"),
+    eventStatus: data.eventId ? "recorded" : null,
+    alertStatus: data.alertStatus || (notifiedRecipientCount > 0 ? "in_app_recorded" : "no_eligible_contacts"),
     notifiedRecipientCount,
     recovery,
   };
@@ -988,6 +1175,10 @@ async function handleOwnerAction(context: AuthenticatedContext, body: Body) {
       return setLocationConsent(db, context, body);
     case "set_discovery_preferences":
       return setDiscoveryPreferences(db, context, body);
+    case "profile":
+      return getProfile(db, ownerId, body);
+    case "update_profile_phone":
+      return updateProfilePhone(db, context, body);
     case "invite_contact":
       return inviteContact(db, context, body);
     case "revoke_contact":

@@ -24,7 +24,7 @@ export type InvitationEmailDeliveryResult = {
 };
 
 export type RecoveryEmailDeliveryResult = {
-  status: "sent" | "failed" | "unconfigured";
+  status: "provider_accepted" | "failed" | "unconfigured";
   providerMessageId: string | null;
   errorCode: string | null;
   message: string;
@@ -284,11 +284,15 @@ export async function sendTrustedCircleRecoveryEmail(options: {
   const emailFrom = getEnv("ZENOM_EMAIL_FROM")?.trim() || "";
 
   if (!emailApiKey || !emailFrom) {
+    const missing = [
+      !emailApiKey ? "ZENOM_EMAIL_API_KEY" : null,
+      !emailFrom ? "ZENOM_EMAIL_FROM" : null,
+    ].filter(Boolean).join(" and ");
     return {
       status: "unconfigured",
       providerMessageId: null,
-      errorCode: "email_provider_not_configured",
-      message: "Recovery email delivery is not configured on the server. No recovery code was sent.",
+      errorCode: !emailApiKey && !emailFrom ? "email_provider_not_configured" : !emailApiKey ? "email_provider_api_key_missing" : "email_sender_not_configured",
+      message: `Recovery email delivery is unavailable because ${missing} is not configured on the server. No recovery code was sent.`,
     };
   }
 
@@ -342,10 +346,10 @@ export async function sendTrustedCircleRecoveryEmail(options: {
       };
     }
     return {
-      status: "sent",
+      status: "provider_accepted",
       providerMessageId,
       errorCode: null,
-      message: "A short-lived recovery code was sent to the eligible Trusted Circle contact.",
+      message: "The email provider accepted the recovery message. Delivery to the contact's mailbox is not confirmed; enter the code if the contact receives it.",
     };
   } catch {
     return {
