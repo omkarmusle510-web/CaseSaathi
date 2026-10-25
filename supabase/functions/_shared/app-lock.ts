@@ -7,6 +7,8 @@ export const APP_PIN_LOCKOUT_MINUTES = 5;
 export const APP_UNLOCK_TTL_MINUTES = 15;
 export const INVITATION_TTL_HOURS = 48;
 export const INVITATION_CODE_LENGTH = 6;
+export const EMERGENCY_RECOVERY_TTL_MINUTES = 10;
+export const EMERGENCY_RECOVERY_CODE_LENGTH = 8;
 
 export type PinAttemptResult = {
   status: "success" | "failed" | "lockout";
@@ -15,6 +17,13 @@ export type PinAttemptResult = {
 };
 
 export type InvitationEmailDeliveryResult = {
+  status: "sent" | "failed" | "unconfigured";
+  providerMessageId: string | null;
+  errorCode: string | null;
+  message: string;
+};
+
+export type RecoveryEmailDeliveryResult = {
   status: "sent" | "failed" | "unconfigured";
   providerMessageId: string | null;
   errorCode: string | null;
@@ -262,6 +271,92 @@ export async function sendTrustedCircleInvitationEmail(options: {
   };
 }
 
+export async function sendTrustedCircleRecoveryEmail(options: {
+  to: string;
+  code: string;
+  expiresAt: string;
+  getEnv?: (key: string) => string | undefined;
+  fetchImpl?: typeof fetch;
+}): Promise<RecoveryEmailDeliveryResult> {
+  const getEnv = options.getEnv || ((key: string) => (typeof Deno !== "undefined" ? Deno.env.get(key) : undefined));
+  const fetchFn = options.fetchImpl || fetch;
+  const emailApiKey = getEnv("ZENOM_EMAIL_API_KEY")?.trim() || getEnv("RESEND_API_KEY")?.trim() || "";
+  const emailFrom = getEnv("ZENOM_EMAIL_FROM")?.trim() || "";
+
+  if (!emailApiKey || !emailFrom) {
+    return {
+      status: "unconfigured",
+      providerMessageId: null,
+      errorCode: "email_provider_not_configured",
+      message: "Recovery email delivery is not configured on the server. No recovery code was sent.",
+    };
+  }
+
+  try {
+    const response = await fetchFn(getEnv("ZENOM_EMAIL_API_URL")?.trim() || "https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${emailApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: emailFrom,
+        to: [options.to],
+        subject: "Zenom recovery code",
+        text: [
+          "A Zenom emergency lockdown recovery code was requested for a linked Trusted Circle relationship.",
+          "",
+          `Recovery code: ${options.code}`,
+          `This code expires at ${new Date(options.expiresAt).toUTCString()}.`,
+          "",
+          "The code unlocks only the current emergency lock state. It does not grant access to case records, evidence, or account credentials.",
+          "If you did not expect this message, contact the person who invited you directly.",
+        ].join("\n"),
+      }),
+    });
+    if (!response.ok) {
+      return {
+        status: "failed",
+        providerMessageId: null,
+        errorCode: `email_provider_http_${response.status}`,
+        message: "The configured email service rejected the recovery request. The app remains locked.",
+      };
+    }
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = (await response.json()) as Record<string, unknown>;
+    } catch {
+      payload = {};
+    }
+    const providerMessageId = typeof payload.id === "string" && payload.id.trim()
+      ? payload.id.trim()
+      : typeof payload.messageId === "string" && payload.messageId.trim()
+      ? payload.messageId.trim()
+      : null;
+    if (!providerMessageId) {
+      return {
+        status: "failed",
+        providerMessageId: null,
+        errorCode: "email_provider_unconfirmed",
+        message: "The email provider did not confirm the recovery request. The app remains locked.",
+      };
+    }
+    return {
+      status: "sent",
+      providerMessageId,
+      errorCode: null,
+      message: "A short-lived recovery code was sent to the eligible Trusted Circle contact.",
+    };
+  } catch {
+    return {
+      status: "failed",
+      providerMessageId: null,
+      errorCode: "email_provider_network_error",
+      message: "The recovery email service could not be reached. The app remains locked.",
+    };
+  }
+}
+
 export function calculatePinAttempt(
   previousFailures: number,
   pinMatches: boolean,
@@ -295,6 +390,21 @@ export function randomVerificationCode(): string {
   const bytes = new Uint32Array(1);
   crypto.getRandomValues(bytes);
   return String(bytes[0] % 1_000_000).padStart(INVITATION_CODE_LENGTH, "0");
+}
+
+export function randomNumericCode(length = EMERGENCY_RECOVERY_CODE_LENGTH): string {
+  if (!Number.isInteger(length) || length < 6 || length > 12) throw new Error("Recovery code length is invalid.");
+  const digits: string[] = [];
+  while (digits.length < length) {
+    const bytes = new Uint8Array(Math.max(16, length * 2));
+    crypto.getRandomValues(bytes);
+    for (const byte of bytes) {
+      if (byte >= 250) continue;
+      digits.push(String(byte % 10));
+      if (digits.length === length) break;
+    }
+  }
+  return digits.join("");
 }
 
 export async function hashOpaqueValue(value: string): Promise<string> {

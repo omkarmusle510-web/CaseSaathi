@@ -78,7 +78,8 @@ test("forward migration 0014 makes Trusted Circle optional, supports email invit
   assert.match(forward014, /no_eligible_contacts/);
   assert.match(forward014, /email_mismatch/);
   assert.match(securitySource, /setupComplete:\s*Boolean\(profile\)/);
-  assert.match(securitySource, /email_fallback_required/);
+  assert.match(securitySource, /phone_recorded/);
+  assert.match(securitySource, /sms_delivery_not_configured/);
   assert.match(securitySource, /in_app_request_created/);
 });
 

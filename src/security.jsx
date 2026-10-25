@@ -83,6 +83,45 @@ export function AppLockScreen({ onUnlock, busy, error }) {
   );
 }
 
+export function EmergencyRecoveryScreen({ recovery, busy, error, onSubmitCode, onRetry }) {
+  const [code, setCode] = useState("");
+  const status = recovery?.status || "delivery_failed";
+  const canEnterCode = ["code_sent", "invalid"].includes(status);
+  const message = recovery?.message || "The app remains locked while recovery status is checked.";
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!/^\d{8}$/.test(code) || !onSubmitCode) return;
+    const result = await onSubmitCode(code);
+    if (result?.status === "success") setCode("");
+  }
+
+  return (
+    <div className="lock-screen">
+      <div className="neutral-page lock-card">
+        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="panel pad">
+          <p className="eyebrow">EMERGENCY LOCKDOWN / RECOVERY</p>
+          <h1>App remains locked.</h1>
+          <p className="lede">Lockdown protects the current app session. It does not contact emergency services or grant a Trusted Circle contact access to your records.</p>
+          <div className={`notice ${status === "code_sent" ? "info" : status === "success" ? "success" : "warning"}`} role="status">{message}</div>
+          {canEnterCode ? (
+            <form onSubmit={submit}>
+              <SecurityField label="Eight-digit recovery code" hint="Enter the code received by the eligible Trusted Circle contact. The code is single-use and only unlocks this emergency lock state.">
+                <input autoFocus required inputMode="numeric" pattern="[0-9]{8}" maxLength="8" autoComplete="off" type="password" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))} disabled={busy} />
+              </SecurityField>
+              {error ? <div className="notice error" role="alert">{error}</div> : null}
+              <button className="button" disabled={busy || code.length !== 8} type="submit">{busy ? "Checking…" : "Recover this lock state"}</button>
+            </form>
+          ) : null}
+          {!canEnterCode && status !== "success" ? <p className="microcopy">{status === "no_eligible_recovery_contact" ? "No eligible recovery contact is configured. You can use the normal app PIN after the emergency lockout period, then add a linked Trusted Circle contact if you want this recovery option." : "The normal app PIN remains the safe fallback after the emergency lockout period. Delivery failures do not unlock the app automatically."}</p> : null}
+          {onRetry && recovery?.retryable ? <button className="button secondary" type="button" onClick={onRetry} disabled={busy}>{busy ? "Requesting…" : "Try recovery delivery again"}</button> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function IncomingTrustedRequestsPanel({ requests = [], busy = false, onAccept, onDecline }) {
   if (!requests.length) return null;
   return (
@@ -120,6 +159,7 @@ export function IncomingTrustedRequestsPanel({ requests = [], busy = false, onAc
 export function SecuritySetupGate({ security, busy, error, onSetupPin, onAcceptRequest, onDeclineRequest }) {
   const [pin, setPin] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [phone, setPhone] = useState("");
   const [locationConsent, setLocationConsent] = useState(false);
   const [notice, setNotice] = useState(null);
   const [formBusy, setFormBusy] = useState(false);
@@ -136,10 +176,11 @@ export function SecuritySetupGate({ security, busy, error, onSetupPin, onAcceptR
     }
     setFormBusy(true);
     setNotice(null);
-    await onSetupPin({ pin, confirmation, locationConsent });
+    await onSetupPin({ pin, confirmation, phone, locationConsent });
     setFormBusy(false);
     setPin("");
     setConfirmation("");
+    setPhone("");
   }
 
   return (
@@ -172,6 +213,9 @@ export function SecuritySetupGate({ security, busy, error, onSetupPin, onAcceptR
                 <input required inputMode="numeric" pattern="[0-9]{6}" maxLength="6" autoComplete="new-password" type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={busy || formBusy} />
               </SecurityField>
             </div>
+            <SecurityField label="Phone number (optional registration profile)" hint="Use an international number such as +919876543210. It is saved as unverified contact information unless a separate verification flow succeeds. You can skip this field.">
+              <input inputMode="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} disabled={busy || formBusy} placeholder="+919876543210 (optional)" />
+            </SecurityField>
             <label className="consent-line">
               <input type="checkbox" checked={locationConsent} onChange={(event) => setLocationConsent(event.target.checked)} disabled={busy || formBusy} />
               <span>

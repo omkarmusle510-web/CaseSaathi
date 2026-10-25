@@ -10,21 +10,29 @@ export async function invokeEdgeFunction(name, body, options = {}) {
     ...otherOptions,
     headers: { ...appUnlockHeaders(), ...(optionHeaders || {}) },
   });
-  if (error) throw new Error(await safeFunctionError(error, name));
+  if (error) throw createFunctionError(await safeFunctionError(error, name));
   return data;
 }
 
+function createFunctionError(message) {
+  const error = new Error(message);
+  if (/app lock verification is required/i.test(message)) error.code = "APP_UNLOCK_REQUIRED";
+  return error;
+}
+
+export function isAppUnlockRequiredError(error) {
+  return error?.code === "APP_UNLOCK_REQUIRED" || /app lock verification is required/i.test(error?.message || "");
+}
+
 async function safeFunctionError(error, name) {
-  if (name === "security") {
-    try {
-      const context = error?.context;
-      if (context && typeof context.clone === "function") {
-        const payload = await context.clone().json();
-        if (typeof payload?.error === "string" && payload.error) return payload.error;
-      }
-    } catch {
-      // Keep the generic client error when the response body is unavailable.
+  try {
+    const context = error?.context;
+    if (context && typeof context.clone === "function") {
+      const payload = await context.clone().json();
+      if (typeof payload?.error === "string" && payload.error) return payload.error;
     }
+  } catch {
+    // Keep the generic client error when the response body is unavailable.
   }
   return error?.message || `The ${name} operation failed.`;
 }
@@ -69,8 +77,9 @@ export async function uploadEvidence({ caseId, incidentId = "", file, externalPr
   form.set("file", file, file.name);
   const { data, error } = await supabase.functions.invoke("evidence", {
     body: form,
+    headers: appUnlockHeaders(),
   });
-  if (error) throw new Error(error.message || "Evidence upload failed.");
+  if (error) throw createFunctionError(await safeFunctionError(error, "evidence"));
   return data;
 }
 
@@ -124,7 +133,7 @@ export async function downloadEvidence(evidenceId) {
     } catch {
       // Preserve the safe generic message when the function response is not JSON.
     }
-    throw new Error(message);
+    throw createFunctionError(message);
   }
   return {
     blob: await response.blob(),
@@ -148,11 +157,12 @@ export async function getSecurityStatus() {
   return invokeEdgeFunction("security", { action: "status" });
 }
 
-export async function setupAppPin({ pin, confirmation, locationConsent = false, discoverableByEmail = true }) {
+export async function setupAppPin({ pin, confirmation, phone = "", locationConsent = false, discoverableByEmail = true }) {
   const result = await invokeEdgeFunction("security", {
     action: "setup_pin",
     pin,
     confirmation,
+    phone,
     locationConsent,
     discoverableByEmail,
   });
@@ -189,6 +199,16 @@ export async function lockApp() {
 
 export async function triggerEmergency(idempotencyKey) {
   return invokeEdgeFunction("security", { action: "trigger_emergency", idempotencyKey });
+}
+
+export async function requestEmergencyRecovery() {
+  return invokeEdgeFunction("security", { action: "request_recovery" });
+}
+
+export async function redeemEmergencyRecoveryCode(code) {
+  const result = await invokeEdgeFunction("security", { action: "redeem_recovery", code });
+  if (result?.appUnlockToken) setAppUnlockToken(result.appUnlockToken);
+  return result;
 }
 
 export async function inviteTrustedContact({ name, email = "", phone = "", relationship = "" }) {

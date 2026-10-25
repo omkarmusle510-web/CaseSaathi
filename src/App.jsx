@@ -14,10 +14,13 @@ import {
   getStorageStatus,
   getSecurityStatus,
   inviteTrustedContact,
+  isAppUnlockRequiredError,
   lockApp,
   triggerEmergency,
   loadWorkspace,
   reconcileEvidence,
+  redeemEmergencyRecoveryCode,
+  requestEmergencyRecovery,
   revokeTrustedContact,
   setLocationConsent,
   setTrustedDiscoveryPreferences,
@@ -30,6 +33,7 @@ import {
 import { clearAppUnlockToken, configurationMessage, supabase, supabaseConfigured } from "./lib/supabase.js";
 import {
   AppLockScreen,
+  EmergencyRecoveryScreen,
   IncomingTrustedRequestsPanel,
   SecurityErrorScreen,
   SecurityLoadingScreen,
@@ -750,6 +754,8 @@ export default function App() {
   const [discreetMode, setDiscreetMode] = useState(false);
   const [quickExit, setQuickExit] = useState(false);
   const [showEmergencyConfirm, setShowEmergencyConfirm] = useState(false);
+  const [emergencyRecovery, setEmergencyRecovery] = useState(null);
+  const emergencyInFlightRef = useRef(false);
 
   const selectedCase = workspace.cases.find((item) => item.id === selectedCaseId) || workspace.cases[0] || null;
   const effectiveCaseId = selectedCase?.id || "";
@@ -784,6 +790,7 @@ export default function App() {
       setStorageStatus(null);
       setStorageState({ status: "idle", error: null });
       setUnreadNotificationCount(0);
+      setEmergencyRecovery(null);
     } else if (changed) {
       clearAppUnlockToken();
       setUnlocked(false);
@@ -794,7 +801,19 @@ export default function App() {
       setStorageStatus(null);
       setStorageState({ status: "idle", error: null });
       setUnreadNotificationCount(0);
+      setEmergencyRecovery(null);
     }
+  }
+
+  function enterLocalLock() {
+    clearAppUnlockToken();
+    setUnlocked(false);
+    setLockError("");
+    setWorkspace(EMPTY_WORKSPACE);
+    setWorkspaceState({ status: "idle", error: null });
+    setStorageStatus(null);
+    setStorageState({ status: "idle", error: null });
+    setUnreadNotificationCount(0);
   }
 
   useEffect(() => {
@@ -859,6 +878,7 @@ export default function App() {
         setSelectedCaseId("");
       }
     } catch (error) {
+      if (isAppUnlockRequiredError(error)) enterLocalLock();
       setWorkspaceState({ status: "error", error: error.message });
       setNotice({ type: "warning", message: error.message });
     }
@@ -874,6 +894,7 @@ export default function App() {
     } catch (error) {
       setStorageStatus(null);
       setStorageState({ status: "error", error: error.message });
+      if (isAppUnlockRequiredError(error)) enterLocalLock();
       if (activeView === "storage-admin") setNotice({ type: "warning", message: error.message });
     }
   }
@@ -1036,22 +1057,40 @@ export default function App() {
   }
 
   async function handleEmergencyConfirm() {
+    if (emergencyInFlightRef.current) return;
+    emergencyInFlightRef.current = true;
     setSecurityBusy(true);
+    setShowEmergencyConfirm(false);
+    // Keep the current app-unlock header until the emergency request reaches
+    // the backend. The recovery screen below blocks ordinary workspace use
+    // while the request is in flight; the token is cleared immediately after
+    // the backend responds.
+    setWorkspace(EMPTY_WORKSPACE);
+    setWorkspaceState({ status: "idle", error: null });
+    setStorageStatus(null);
+    setStorageState({ status: "idle", error: null });
+    setUnreadNotificationCount(0);
+    setEmergencyRecovery({ status: "requesting", message: "Emergency lockdown is being recorded. Recovery options are being checked." });
     try {
       const key = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const result = await triggerEmergency(key);
-      setShowEmergencyConfirm(false);
-      clearAppUnlockToken();
-      setUnlocked(false);
-      setWorkspace(EMPTY_WORKSPACE);
-      setWorkspaceState({ status: "idle", error: null });
-      setStorageStatus(null);
-      setUnreadNotificationCount(0);
+      enterLocalLock();
+      setEmergencyRecovery(result?.recovery || {
+        status: "delivery_failed",
+        message: "Emergency lockdown is active, but recovery status could not be confirmed. The app remains locked; try recovery delivery again later.",
+        retryable: true,
+      });
       if (result?.eventId) void captureEmergencyLocation(result.eventId);
     } catch (error) {
-      setNotice({ type: "error", message: error.message || "The emergency event could not be created." });
+      enterLocalLock();
+      setEmergencyRecovery({
+        status: "delivery_failed",
+        message: error.message || "The emergency event could not be confirmed. The app remains locally locked; use the normal app PIN after the lockout period or try again.",
+        retryable: true,
+      });
     } finally {
       setSecurityBusy(false);
+      emergencyInFlightRef.current = false;
     }
   }
 
@@ -1062,14 +1101,73 @@ export default function App() {
       const result = await verifyAppPin(pin);
       if (result?.status === "success") {
         setUnlocked(true);
+        setEmergencyRecovery(null);
         return true;
       }
-      if (result?.eventId) void captureEmergencyLocation(result.eventId);
-      setLockError("PIN could not be verified.");
+      if (result?.eventId) {
+        void captureEmergencyLocation(result.eventId);
+        setEmergencyRecovery(result.recovery || {
+          status: "no_eligible_recovery_contact",
+          message: "The app is locked after the PIN lockout. No eligible recovery contact was available, so no code was created.",
+          retryable: false,
+        });
+        setLockError("");
+      } else {
+        setLockError("PIN could not be verified.");
+      }
       return false;
     } catch (error) {
       setLockError(error.message || "PIN verification is unavailable.");
       return false;
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleRecoveryCode(code) {
+    setSecurityBusy(true);
+    setLockError("");
+    try {
+      const result = await redeemEmergencyRecoveryCode(code);
+      if (result?.status === "success") {
+        setEmergencyRecovery(null);
+        setUnlocked(true);
+        void refreshSecurity();
+        return result;
+      }
+      setEmergencyRecovery((current) => ({
+        ...(current || {}),
+        status: result?.status || "invalid",
+        message: result?.status === "too_many_attempts"
+          ? "Too many recovery attempts were made. The code is no longer usable and the app remains locked."
+          : result?.status === "expired"
+          ? "This recovery code has expired. Request a new code if delivery is still available."
+          : result?.status === "reused"
+          ? "This recovery code was already used and cannot be reused."
+          : result?.status === "revoked"
+          ? "This recovery code is no longer valid because the recovery relationship changed."
+          : "That recovery code could not be verified.",
+        retryable: ["expired", "delivery_failed", "delivery_unavailable"].includes(result?.status),
+      }));
+      return result;
+    } catch (error) {
+      setLockError(error.message || "Recovery verification is unavailable.");
+      return null;
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleRecoveryRetry() {
+    setSecurityBusy(true);
+    setLockError("");
+    try {
+      const result = await requestEmergencyRecovery();
+      setEmergencyRecovery(result);
+      return result;
+    } catch (error) {
+      setEmergencyRecovery({ status: "delivery_failed", message: error.message || "Recovery delivery failed. The app remains locked.", retryable: true });
+      return null;
     } finally {
       setSecurityBusy(false);
     }
@@ -1091,21 +1189,14 @@ export default function App() {
   useEffect(() => {
     if (!session || !unlocked) return undefined;
     const lock = () => {
+      if (emergencyInFlightRef.current) return;
       void lockApp().catch(() => undefined);
-      setUnlocked(false);
-      setLockError("");
-      setWorkspace(EMPTY_WORKSPACE);
-      setWorkspaceState({ status: "idle", error: null });
-      setStorageStatus(null);
-      setStorageState({ status: "idle", error: null });
-      setUnreadNotificationCount(0);
+      enterLocalLock();
     };
     const onVisibility = () => { if (document.hidden) lock(); };
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", lock);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("blur", lock);
     };
   }, [session?.access_token, unlocked]);
 
@@ -1123,6 +1214,7 @@ export default function App() {
       if (successMessage) setNotice({ type: "success", message: successMessage });
       return true;
     } catch (error) {
+      if (isAppUnlockRequiredError(error)) enterLocalLock();
       setNotice({ type: "error", message: error.message });
       return false;
     } finally {
@@ -1163,7 +1255,10 @@ export default function App() {
       const url = URL.createObjectURL(result.blob);
       const link = document.createElement("a"); link.href = url; link.download = result.filename || evidence.original_filename; link.click(); URL.revokeObjectURL(url);
       setNotice({ type: "success", message: "The original was retrieved after byte-level verification." });
-    } catch (error) { setNotice({ type: "error", message: error.message }); } finally { setBusy(false); }
+    } catch (error) {
+      if (isAppUnlockRequiredError(error)) enterLocalLock();
+      setNotice({ type: "error", message: error.message });
+    } finally { setBusy(false); }
   }
 
   async function handleDelete(evidence) {
@@ -1228,6 +1323,10 @@ export default function App() {
 
   if (session && securityState.status === "ready" && security?.recipientOnly) {
     return <RecipientInboxView session={session} security={security} busy={securityBusy} onSession={handleSession} onAcceptRequest={handleAcceptRequest} onDeclineRequest={handleDeclineRequest} />;
+  }
+
+  if (session && securitySetupComplete && emergencyRecovery) {
+    return <EmergencyRecoveryScreen recovery={emergencyRecovery} busy={securityBusy} error={lockError} onSubmitCode={handleRecoveryCode} onRetry={handleRecoveryRetry} />;
   }
 
   if (session && securitySetupComplete && !unlocked) {

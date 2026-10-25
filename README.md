@@ -117,6 +117,13 @@ linking, recipient-scoped inbox rows, idempotent manual emergency events, and
 the event-triggered location snapshot fields. No external messaging provider
 or notification worker is required.
 
+The emergency recovery migration is
+`202610250015_emergency_recovery.sql`. It adds the optional registration-profile
+phone fields and a server-only, short-lived, single-use recovery-code store. The
+recovery path currently uses the configured server email provider only; phone
+numbers are not treated as an SMS delivery mechanism, and no code is reported
+as sent unless the provider returns a delivery identifier.
+
 The forward workflow hardening migration is `202610130004_case_workflow_hardening.sql`.
 It strengthens case/incident/evidence ownership checks, preserves evidence IDs
 across matching retries, and adds administrator-only Drive disconnect handling.
@@ -210,6 +217,11 @@ is optional and managed under Settings → Security → Trusted Circle: a user w
 does not configure Trusted Circle can still lock, unlock, and use the private
 workspace after configuring and verifying their app PIN.
 
+During first app-lock setup, the user may also provide an optional international
+phone number for their registration profile. It is stored as unverified contact
+information until a separate verification flow succeeds; existing accounts and
+email authentication do not depend on it.
+
 When adding a Trusted Circle contact (display name, email address, optional
 unverified international phone number, and optional relationship label):
 - If the intended email or discoverable phone matches an eligible registered
@@ -228,6 +240,14 @@ Three consecutive failed PIN attempts or a manual emergency trigger create one
 short-lived emergency event for that lockout episode. If no linked Trusted
 Circle recipient exists, the event is recorded with `alert_status = 'no_eligible_contacts'`
 without claiming any recipient was notified.
+
+When an eligible linked Trusted Circle account exists and server email delivery
+is configured, the same lock episode can issue a short-lived one-time recovery
+code to that contact's email address. The code is bound to the current lock
+event, stored only as a hash, rate-limited, attempt-limited, consumed once, and
+never grants access to the owner's evidence or account credentials. If no contact
+or delivery provider is available, lockdown remains active and the normal app
+PIN remains the fallback after the lockout period.
 
 After a successful PIN verification, the security function issues a short-lived
 unlock token held only in client memory. The shared authenticated Edge Function
@@ -274,6 +294,7 @@ supabase functions deploy google-drive-oauth-start
 supabase functions deploy google-drive-oauth-callback
 supabase functions deploy evidence-access
 supabase functions deploy legal-navigator
+supabase functions deploy security
 ```
 
 ## Storage consistency model

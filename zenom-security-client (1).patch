@@ -1,0 +1,63 @@
+diff --git a/supabase/functions/_shared/supabase.ts b/supabase/functions/_shared/supabase.ts
+index 84aaa72..d40348f 100644
+--- a/supabase/functions/_shared/supabase.ts
++++ b/supabase/functions/_shared/supabase.ts
+@@ -30,7 +30,22 @@ export function serviceClient(): SupabaseClient {
+   const url = Deno.env.get("SUPABASE_URL");
+   const serviceRoleKey = resolveServiceRoleKey();
+   if (!url || !serviceRoleKey) throw new OAuthError("Server-side Supabase configuration is incomplete.", "SERVICE_KEY_NOT_CONFIGURED", 503);
+-  return createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
++  const options: Parameters<typeof createClient>[2] = { auth: { persistSession: false, autoRefreshToken: false } };
++  // New sb_secret_ keys are opaque API keys, not JWTs: they must travel only in
++  // the `apikey` header. supabase-js also copies the key into `Authorization:
++  // Bearer`, so strip that header before the request leaves the function.
++  if (serviceRoleKey.startsWith("sb_secret_")) {
++    options.global = {
++      headers: { apikey: serviceRoleKey },
++      fetch: (input, init) => {
++        const headers = new Headers(init?.headers);
++        if (headers.get("Authorization") === `Bearer ${serviceRoleKey}`) headers.delete("Authorization");
++        headers.set("apikey", serviceRoleKey);
++        return fetch(input, { ...init, headers });
++      },
++    };
++  }
++  return createClient(url, serviceRoleKey, options);
+ }
+ 
+ function resolveServiceRoleKey(): string | undefined {
+diff --git a/supabase/functions/security/index.ts b/supabase/functions/security/index.ts
+index 1da52b5..5c0447a 100644
+--- a/supabase/functions/security/index.ts
++++ b/supabase/functions/security/index.ts
+@@ -86,13 +86,20 @@ function contactProjection(contact: ContactRow, invitation?: Record<string, unkn
+   };
+ }
+ 
++// PostgREST error codes/messages describe schema or permission problems, never
++// credentials. Log them and expose only the short code to the caller.
++function dbFailure(message: string, error: { code?: string; message?: string }): Error {
++  console.error("security database error", error.code ?? "unknown", error.message ?? "");
++  return new Error(error.code ? `${message} (database code ${error.code})` : message);
++}
++
+ async function loadProfile(db: Database, ownerId: string): Promise<SecurityProfile | null> {
+   const result = await db
+     .from("zenom_security_profiles")
+     .select("owner_id,pin_salt,pin_hash,pin_iterations,consecutive_failures,lockout_until,location_consent")
+     .eq("owner_id", ownerId)
+     .maybeSingle();
+-  if (result.error) throw new Error("Security configuration could not be checked.");
++  if (result.error) throw dbFailure("Security configuration could not be checked.", result.error);
+   return result.data as SecurityProfile | null;
+ }
+ 
+@@ -102,7 +109,7 @@ async function loadContacts(db: Database, ownerId: string): Promise<ContactRow[]
+     .select("id,owner_id,name,relationship,phone_e164,status,phone_verified_at,accepted_at,revoked_at,recipient_user_id,linked_at,created_at")
+     .eq("owner_id", ownerId)
+     .order("created_at", { ascending: false });
+-  if (result.error) throw new Error("Trusted Circle contacts could not be loaded.");
++  if (result.error) throw dbFailure("Trusted Circle contacts could not be loaded.", result.error);
+   return (Array.isArray(result.data) ? result.data : []) as ContactRow[];
+ }
+ 
