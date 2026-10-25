@@ -18,6 +18,7 @@ export const MAX_RESEARCH_CHUNKS_PER_SOURCE = 8;
 export const MIN_SOURCE_TEXT_CHARS = 240;
 export const MIN_SOURCE_WORDS = 30;
 export const RESEARCH_TIMEOUT_MS = 6_000;
+export const MAX_REDIRECT_HOPS = 3;
 
 export type RedactionType =
   | "url"
@@ -250,6 +251,83 @@ export function classifyAndRedactQuery(input: { query: string; jurisdiction?: un
     search_query: searchQuery,
     redactions: [...redactionCounts.entries()].map(([type, count]) => ({ type, count })),
   };
+}
+
+export type SafetyCategory =
+  | "immediate_danger"
+  | "ongoing_stalking_or_threats"
+  | "online_harassment"
+  | "non_urgent";
+
+/*
+ * Deterministic first-pass safety triage over the user's own words. Signals
+ * are deliberately conservative: an urgent classification is reserved for
+ * present-tense physical danger, and hypothetical ("what if", "if someone"),
+ * negated ("not in danger", "not being followed"), and past-tense phrasing
+ * never escalate on their own. This is a guidance router, not a risk score.
+ */
+const HYPOTHETICAL_PATTERN = /\b(what if|suppose|hypothetical(?:ly)?|imagine|for (?:a|my) (?:friend|story|novel|assignment|school)|in theory|theoretically)\b/i;
+const CONDITIONAL_PATTERN = /\bif (?:someone|a stranger|a person|he|she|they|my (?:ex|neighbou?r)) (?:follows|follow|comes|tries|breaks|threatens|attacks|starts|keeps|shows up)\b/i;
+const NEGATION_PATTERN = /\b(?:not|never|no) (?:in |at )?(?:immediate )?(?:danger|unsafe|risk)|\bnot (?:being )?(?:followed|stalked|threatened|attacked|chased)\b/i;
+const ONLINE_CONTEXT_PATTERN = /\b(?:online|instagram|whatsapp|facebook|telegram|snapchat|dm|dms|inbox|chat|social media|in the app)\b/i;
+const IMMEDIATE_DANGER_PATTERNS: RegExp[] = [
+  /\bimmediate danger\b/i,
+  /\bdanger right now\b/i,
+  /\bemergency right now\b/i,
+  /\bbeing attacked\b/i,
+  /\battacking me\b/i,
+  /\b(?:breaking|trying|attempting) to (?:break|get|come) (?:in|inside|into)\b/i,
+  /\b(?:breaking|trying|attempting) to enter (?:my|the) (?:house|home|flat|apartment|room)\b/i,
+  /\b(?:outside|inside|in|at) my (?:house|home|flat|apartment|door|window|gate)\b/i,
+  /\b(?:following|chasing) (?:me |my door )?(?:right now|now)\b/i,
+  /\b(?:standing|waiting) outside\b/i,
+  /\b(?:don'?t|do not) (?:feel )?safe\b/i,
+  /\bfeel(?:ing)? unsafe\b/i,
+  /\bnot safe right now\b/i,
+  /\bthreatening me (?:right now|now|tonight)\b/i,
+  /\b(?:holding|has|with) a (?:knife|gun|weapon)\b/i,
+  /\bi(?:'m| am) trapped\b/i,
+  /\bcall(?:ing)? (?:the )?police now\b/i,
+];
+const STALKING_PATTERN = /\b(?:stalked|stalking|stalks|stalker|keeps? following|kept following|keeps? (?:coming|showing) (?:up|back)|follows me|followed me|following me|unwanted (?:contact|visits|approaches)|threaten(?:s|ed|ing)?|threats|blackmail(?:ed|ing)?|extort(?:s|ion|ed|ing)?)\b/i;
+const ONLINE_HARASSMENT_PATTERN = /\b(?:harass(?:ing|ment|ed)?|abus(?:ing|ive|ed)|cyberbully(?:ing)?|bully(?:ing)?|impersonat(?:ing|ion|ed)|fake (?:account|profile)|obscene|indecent|keeps? (?:messaging|texting|calling|emailing|sending)|repeated (?:messages|calls|texts|emails)|unwanted (?:messages|calls|texts|emails|chats|dms)|threatening (?:messages|texts|calls|emails|dms)|abusive (?:messages|texts|calls|emails|dms|comments))\b/i;
+
+/** Conservative situation-based triage category for the user's question. */
+export function classifySafetyTriage(query: string): SafetyCategory {
+  const guarded = HYPOTHETICAL_PATTERN.test(query) || CONDITIONAL_PATTERN.test(query) || NEGATION_PATTERN.test(query);
+  const onlineContext = ONLINE_CONTEXT_PATTERN.test(query);
+  // A current-unsafety feeling stated in an online context ("I don't feel
+  // safe on Instagram") is harassment guidance, not a physical emergency,
+  // but present-tense threats stay urgent regardless of channel.
+  const immediate = !guarded && IMMEDIATE_DANGER_PATTERNS.some((pattern) => pattern.test(query))
+    && !(onlineContext && !/\b(?:attacked|attacking|hurt|killed|weapon|threatening me)\b/i.test(query));
+  if (immediate) return "immediate_danger";
+  if (STALKING_PATTERN.test(query)) return "ongoing_stalking_or_threats";
+  if (ONLINE_HARASSMENT_PATTERN.test(query)) return "online_harassment";
+  return "non_urgent";
+}
+
+/** Prominent notice shown above the answer whenever the user describes current danger. */
+export const IMMEDIATE_DANGER_NOTICE = "Your immediate safety comes first. If you feel unsafe right now, move to a well-lit public place or somewhere with trusted people, if you can do so safely. In India, call 112 for emergency assistance if you are in immediate danger.";
+
+/*
+ * Approved fallback guidance for common safety situations. These are fixed,
+ * short, conservative texts: general safety guidance only, no legal claims,
+ * no citations, and no statement that any emergency response was activated.
+ */
+export const GENERAL_SAFETY_GUIDANCE: Partial<Record<SafetyCategory, string>> = {
+  immediate_danger: "Your safety comes first. If you can do so safely, move to a well-lit public place or stay near people you trust, keep your phone with you, and call for help if things feel worse. Telling someone you trust what is happening is a strong first step.",
+  ongoing_stalking_or_threats: "Put your safety first and trust your instincts. Try to stay around trusted people, keep your phone charged and with you, and avoid engaging with the person if you can. Keeping a simple record of dates, times, and what happened helps you stay organized and supports reporting later if you choose to.",
+  online_harassment: "You do not have to respond to the messages. Save them with their dates and times, block or report the account if you feel safe doing so, tighten your privacy settings, and tell someone you trust. If the contact escalates or you feel unsafe, treat it as urgent.",
+};
+
+/** Remove internal citation tokens from display prose without touching structured citations. */
+export function stripCitationTokens(text: string): string {
+  return text
+    .replace(/\s*\[(?:zk_[0-9a-z._-]+|research-source-[0-9a-z._-]+|C\d+)\]/gi, "")
+    .replace(/\s*zk_[0-9a-z._-]{6,}/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 function isPrivateHostname(hostname: string): boolean {
@@ -502,17 +580,36 @@ async function fetchWithTimeout(fetchImpl: ResearchFetch, input: RequestInfo | U
 
 async function fetchResearchSource(candidate: ResearchCandidate, fetchImpl: ResearchFetch, timeoutMs: number, jurisdiction: string): Promise<ResearchSource> {
   if (!candidate.canonical_url) return baseSource(candidate, "rejected", "non_https_or_invalid_url");
+  const sourceRequest = (): RequestInit => ({
+    method: "GET",
+    headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Zenom-Legal-Research/1.0" },
+    // Redirects are followed one validated hop at a time below: a search
+    // result must not turn into an SSRF request to a private or otherwise
+    // unapproved host.
+    redirect: "manual",
+  });
   try {
-    const response = await fetchWithTimeout(fetchImpl, candidate.canonical_url, {
-      method: "GET",
-      headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Zenom-Legal-Research/1.0" },
-      // Do not follow an uninspected redirect: a search result must not turn
-      // into an SSRF request to a private or otherwise unapproved host.
-      redirect: "manual",
-    }, timeoutMs);
+    let requestUrl = candidate.canonical_url;
+    let response = await fetchWithTimeout(fetchImpl, requestUrl, sourceRequest(), timeoutMs);
+    let hops = 0;
+    while (response.status >= 300 && response.status < 400) {
+      const hopMetadata = { status: response.status, contentType: responseContentType(response), finalUrl: requestUrl, retrievedAt: new Date().toISOString(), publicationDate: candidate.publication_date, jurisdiction };
+      if (hops >= MAX_REDIRECT_HOPS) return baseSource(candidate, "unresolved", "redirect_limit_exceeded", hopMetadata);
+      const location = response.headers.get("location")?.trim();
+      let resolved: string | null = null;
+      try { resolved = location ? new URL(location, requestUrl).toString() : null; } catch { resolved = null; }
+      // Request the declared target unchanged, but only after it passes the
+      // same public-HTTPS canonicalization check as the original candidate
+      // URL. Canonicalization itself is not applied to the request URL: it
+      // strips trailing slashes that hosts commonly 301 back to, which would
+      // otherwise loop until the hop limit.
+      if (!resolved || !canonicalizeUrl(resolved)) return baseSource(candidate, "rejected", "redirected_to_non_https_or_private_url", hopMetadata);
+      hops += 1;
+      requestUrl = resolved;
+      response = await fetchWithTimeout(fetchImpl, requestUrl, sourceRequest(), timeoutMs);
+    }
     const contentType = responseContentType(response);
-    const metadata = { status: response.status, contentType, finalUrl: response.url || candidate.canonical_url, retrievedAt: new Date().toISOString(), publicationDate: candidate.publication_date, jurisdiction };
-    if (response.status >= 300 && response.status < 400) return baseSource(candidate, "unresolved", "redirect_not_verified", metadata);
+    const metadata = { status: response.status, contentType, finalUrl: requestUrl, retrievedAt: new Date().toISOString(), publicationDate: candidate.publication_date, jurisdiction };
     if (!response.ok) return baseSource(candidate, response.status === 404 || response.status === 410 ? "rejected" : "unresolved", response.status === 404 || response.status === 410 ? "not_found" : "http_error", metadata);
     const finalUrl = canonicalizeUrl(metadata.finalUrl);
     if (!finalUrl) return baseSource({ ...candidate, canonical_url: null }, "rejected", "redirected_to_non_https_or_private_url", metadata);

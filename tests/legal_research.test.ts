@@ -5,8 +5,12 @@ import {
   auditGeneratedClaims,
   canonicalizeUrl,
   classifyAndRedactQuery,
+  classifySafetyTriage,
+  GENERAL_SAFETY_GUIDANCE,
+  IMMEDIATE_DANGER_NOTICE,
   inspectResearchHtml,
   runQuestionSpecificResearch,
+  stripCitationTokens,
   type CitationContext,
   type ResearchCandidate,
 } from "../supabase/functions/_shared/legal-research.ts";
@@ -99,6 +103,36 @@ test("secondary web pages remain traceable but cannot support generated legal cl
   assert.deepEqual(answerableResearchChunks(secondary.chunks), []);
 });
 
+test("follows validated redirects to verifiable sources but rejects unsafe redirect targets", async () => {
+  const classification = classifyAndRedactQuery({ query: "How do I preserve evidence of stalking?", jurisdiction: "India" });
+  const requested: string[] = [];
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/search")) {
+      return new Response(JSON.stringify({ results: [
+        { title: "Redirecting official source", url: "https://mha.gov.in/guidance", content: "Official guidance" },
+        { title: "Unsafe redirect target", url: "https://example.com/redirect-private", content: "Unsafe" },
+      ] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    requested.push(url.toString());
+    if (url.hostname === "mha.gov.in" && !url.pathname.endsWith("/")) return new Response(null, { status: 301, headers: { location: `${url.pathname}/` } });
+    if (url.hostname === "example.com") return new Response(null, { status: 302, headers: { location: "https://localhost/private" } });
+    return new Response(sufficientHtml(), { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+  };
+  const result = await runQuestionSpecificResearch(classification, { apiKey: "synthetic-server-only-key", searchUrl: "https://search.example.invalid/search", fetchImpl, maxSources: 2 });
+  assert.equal(result.verified_source_count, 1);
+  const verified = result.sources.find((source) => source.verification_status === "verified");
+  assert.ok(verified);
+  assert.equal(verified.host, "mha.gov.in");
+  assert.deepEqual(
+    requested.filter((value) => value.startsWith("https://mha.gov.in")),
+    ["https://mha.gov.in/guidance", "https://mha.gov.in/guidance/"],
+  );
+  const unsafe = result.sources.find((source) => source.verification_reasons.includes("redirected_to_non_https_or_private_url"));
+  assert.ok(unsafe);
+  assert.deepEqual(unsafe.chunks, []);
+});
+
 test("Tavily search failure is explicit and produces no fabricated sources", async () => {
   const classification = classifyAndRedactQuery({ query: "What official reporting options exist?", jurisdiction: "India" });
   const result = await runQuestionSpecificResearch(classification, {
@@ -110,6 +144,32 @@ test("Tavily search failure is explicit and produces no fabricated sources", asy
   assert.equal(result.provider, "tavily");
   assert.deepEqual(result.chunks, []);
   assert.match(result.warnings[0], /could not be reached/);
+});
+
+test("safety triage stays calm for hypothetical, negated, and online questions but flags present danger", () => {
+  assert.equal(classifySafetyTriage("someone is following me right now and I am alone at the bus stop"), "immediate_danger");
+  assert.equal(classifySafetyTriage("there is someone outside my house trying to open the gate"), "immediate_danger");
+  assert.equal(classifySafetyTriage("someone is threatening me right now on whatsapp"), "immediate_danger");
+  assert.equal(classifySafetyTriage("someone is stalking me what should i do"), "ongoing_stalking_or_threats");
+  assert.equal(classifySafetyTriage("he was following me yesterday, what should I do"), "ongoing_stalking_or_threats");
+  assert.equal(classifySafetyTriage("what if a stranger follows me home someday"), "ongoing_stalking_or_threats");
+  assert.equal(classifySafetyTriage("what should I do if someone keeps messaging and abusing me"), "online_harassment");
+  assert.equal(classifySafetyTriage("I don't feel safe on Instagram, someone keeps messaging me"), "online_harassment");
+  assert.equal(classifySafetyTriage("I am not in immediate danger, but someone keeps sending me abusive messages"), "online_harassment");
+  assert.equal(classifySafetyTriage("what is the official emergency number in India"), "non_urgent");
+});
+
+test("approved fallback guidance and citation stripping keep answers short and clean", () => {
+  for (const category of ["immediate_danger", "ongoing_stalking_or_threats", "online_harassment"] as const) {
+    const text = GENERAL_SAFETY_GUIDANCE[category]!;
+    assert.ok(text.split(/\s+/).length <= 70, `${category} fallback must stay short`);
+    assert.doesNotMatch(text, /http|zk_|\[\w/);
+  }
+  assert.match(IMMEDIATE_DANGER_NOTICE, /\b112\b/);
+  assert.equal(
+    stripCitationTokens("Move to safety [zk_abc123def456ghi789] first [C1], and keep records [research-source-ab12cd34ef56ab12cd34ef56ab12cd34-chunk-0]zk_deadbeefdeadbeef safe."),
+    "Move to safety first, and keep records safe.",
+  );
 });
 
 test("withholds claims with missing IDs or missing source-text support", () => {
