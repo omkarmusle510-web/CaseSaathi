@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zenom_mobile/models.dart';
 
 void main() {
-  test('workspace parsing preserves case records and nested evidence storage', () {
+  test('workspace parsing preserves case records and nested evidence storage',
+      () {
     final workspace = WorkspaceData.fromJson(<String, dynamic>{
       'cases': <dynamic>[
         <String, dynamic>{
@@ -40,7 +41,8 @@ void main() {
     });
 
     expect(workspace.cases.single.title, 'Neutral case');
-    expect(workspace.evidence.single.storageObject?.providerObjectRef, 'objects/evidence-1');
+    expect(workspace.evidence.single.storageObject?.providerObjectRef,
+        'objects/evidence-1');
     expect(workspace.evidence.single.sizeBytes, 42);
   });
 

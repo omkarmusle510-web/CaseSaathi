@@ -58,7 +58,13 @@ class ZenomLogo extends StatelessWidget {
 }
 
 class ZenomPanel extends StatelessWidget {
-  const ZenomPanel({super.key, this.eyebrow, this.title, this.trailing, required this.child, this.padding = const EdgeInsets.all(18)});
+  const ZenomPanel(
+      {super.key,
+      this.eyebrow,
+      this.title,
+      this.trailing,
+      required this.child,
+      this.padding = const EdgeInsets.all(18)});
 
   final String? eyebrow;
   final String? title;
@@ -86,7 +92,10 @@ class ZenomPanel extends StatelessWidget {
                         if (title != null)
                           Text(
                             title!,
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: -0.3,
                                 ),
@@ -94,10 +103,14 @@ class ZenomPanel extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (trailing != null) ...<Widget>[const SizedBox(width: 10), trailing!],
+                  if (trailing != null) ...<Widget>[
+                    const SizedBox(width: 10),
+                    trailing!
+                  ],
                 ],
               ),
-            if (eyebrow != null || title != null || trailing != null) const SizedBox(height: 14),
+            if (eyebrow != null || title != null || trailing != null)
+              const SizedBox(height: 14),
             child,
           ],
         ),
@@ -130,7 +143,11 @@ class Eyebrow extends StatelessWidget {
 }
 
 class ZenomNotice extends StatelessWidget {
-  const ZenomNotice({super.key, required this.message, this.type = NoticeType.info, this.icon});
+  const ZenomNotice(
+      {super.key,
+      required this.message,
+      this.type = NoticeType.info,
+      this.icon});
 
   final String message;
   final NoticeType type;
@@ -139,10 +156,30 @@ class ZenomNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (background, border, foreground, defaultIcon) = switch (type) {
-      NoticeType.success => (const Color(0xFFEDF4ED), const Color(0xFFD9E8DA), ZenomColors.green, Icons.check_circle_outline),
-      NoticeType.warning => (ZenomColors.amberSoft, const Color(0xFFE8E0C8), ZenomColors.amber, Icons.warning_amber_outlined),
-      NoticeType.error => (ZenomColors.redSoft, const Color(0xFFEFD8D4), ZenomColors.red, Icons.error_outline),
-      NoticeType.info => (const Color(0xFFF2F6F0), const Color(0xFFDDE7DC), const Color(0xFF5F7165), Icons.info_outline),
+      NoticeType.success => (
+          const Color(0xFFEDF4ED),
+          const Color(0xFFD9E8DA),
+          ZenomColors.green,
+          Icons.check_circle_outline
+        ),
+      NoticeType.warning => (
+          ZenomColors.amberSoft,
+          const Color(0xFFE8E0C8),
+          ZenomColors.amber,
+          Icons.warning_amber_outlined
+        ),
+      NoticeType.error => (
+          ZenomColors.redSoft,
+          const Color(0xFFEFD8D4),
+          ZenomColors.red,
+          Icons.error_outline
+        ),
+      NoticeType.info => (
+          const Color(0xFFF2F6F0),
+          const Color(0xFFDDE7DC),
+          const Color(0xFF5F7165),
+          Icons.info_outline
+        ),
     };
     return Container(
       width: double.infinity,
@@ -188,9 +225,15 @@ class LoadingState extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2)),
           const SizedBox(width: 11),
-          Expanded(child: Text(message, style: const TextStyle(color: ZenomColors.muted, fontSize: 12))),
+          Expanded(
+              child: Text(message,
+                  style:
+                      const TextStyle(color: ZenomColors.muted, fontSize: 12))),
         ],
       ),
     );
@@ -214,14 +257,23 @@ class EmptyState extends StatelessWidget {
           Container(
             width: 45,
             height: 45,
-            decoration: BoxDecoration(color: ZenomColors.surfaceSoft, borderRadius: BorderRadius.circular(13)),
-            child: const Icon(Icons.folder_open_outlined, color: ZenomColors.accent),
+            decoration: BoxDecoration(
+                color: ZenomColors.surfaceSoft,
+                borderRadius: BorderRadius.circular(13)),
+            child: const Icon(Icons.folder_open_outlined,
+                color: ZenomColors.accent),
           ),
           const SizedBox(height: 12),
-          Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Text(title,
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           if (message != null) ...<Widget>[
             const SizedBox(height: 6),
-            Text(message!, textAlign: TextAlign.center, style: const TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+            Text(message!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: ZenomColors.muted, fontSize: 11, height: 1.5)),
           ],
           if (action != null) ...<Widget>[const SizedBox(height: 14), action!],
         ],
@@ -241,15 +293,21 @@ class ErrorState extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(message, style: const TextStyle(color: ZenomColors.red, fontSize: 12, height: 1.5)),
-        if (onRetry != null) ...<Widget>[const SizedBox(height: 10), OutlinedButton(onPressed: onRetry, child: const Text('Try again'))],
+        Text(message,
+            style: const TextStyle(
+                color: ZenomColors.red, fontSize: 12, height: 1.5)),
+        if (onRetry != null) ...<Widget>[
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: onRetry, child: const Text('Try again'))
+        ],
       ],
     );
   }
 }
 
 class FieldLabel extends StatelessWidget {
-  const FieldLabel({super.key, required this.label, required this.child, this.hint});
+  const FieldLabel(
+      {super.key, required this.label, required this.child, this.hint});
 
   final String label;
   final Widget child;
@@ -262,10 +320,19 @@ class FieldLabel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(label, style: const TextStyle(color: ZenomColors.inkSecondary, fontSize: 12, fontWeight: FontWeight.w700)),
+          Text(label,
+              style: const TextStyle(
+                  color: ZenomColors.inkSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           child,
-          if (hint != null) ...<Widget>[const SizedBox(height: 5), Text(hint!, style: const TextStyle(color: ZenomColors.muted, fontSize: 10, height: 1.4))],
+          if (hint != null) ...<Widget>[
+            const SizedBox(height: 5),
+            Text(hint!,
+                style: const TextStyle(
+                    color: ZenomColors.muted, fontSize: 10, height: 1.4))
+          ],
         ],
       ),
     );
@@ -273,7 +340,12 @@ class FieldLabel extends StatelessWidget {
 }
 
 class CaseContextBar extends StatelessWidget {
-  const CaseContextBar({super.key, required this.cases, required this.selectedCase, required this.onChanged, this.onCreateCase});
+  const CaseContextBar(
+      {super.key,
+      required this.cases,
+      required this.selectedCase,
+      required this.onChanged,
+      this.onCreateCase});
 
   final List<CaseRecord> cases;
   final CaseRecord? selectedCase;
@@ -295,11 +367,17 @@ class CaseContextBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const Eyebrow('ACTIVE CASE'),
-          Text(selectedCase?.title ?? 'No case selected', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(selectedCase?.title ?? 'No case selected',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
           const SizedBox(height: 3),
           Text(
-            selectedCase == null ? 'Create a case from Dashboard to begin.' : 'All edits and uploads are tied to this authenticated case record.',
-            style: const TextStyle(color: ZenomColors.muted, fontSize: 10, height: 1.4),
+            selectedCase == null
+                ? 'Create a case from Dashboard to begin.'
+                : 'All edits and uploads are tied to this authenticated case record.',
+            style: const TextStyle(
+                color: ZenomColors.muted, fontSize: 10, height: 1.4),
           ),
           const SizedBox(height: 11),
           Row(
@@ -309,13 +387,23 @@ class CaseContextBar extends StatelessWidget {
                 child: DropdownButtonFormField<String>(
                   initialValue: selectedCase?.id,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Case', isDense: true),
+                  decoration:
+                      const InputDecoration(labelText: 'Case', isDense: true),
                   hint: Text(cases.isEmpty ? 'No cases yet' : 'Select a case'),
-                  items: cases.map((item) => DropdownMenuItem<String>(value: item.id, child: Text(item.title, overflow: TextOverflow.ellipsis))).toList(),
+                  items: cases
+                      .map((item) => DropdownMenuItem<String>(
+                          value: item.id,
+                          child: Text(item.title,
+                              overflow: TextOverflow.ellipsis)))
+                      .toList(),
                   onChanged: cases.isEmpty ? null : onChanged,
                 ),
               ),
-              if (selectedCase == null && onCreateCase != null) ...<Widget>[const SizedBox(width: 9), OutlinedButton(onPressed: onCreateCase, child: const Text('Create'))],
+              if (selectedCase == null && onCreateCase != null) ...<Widget>[
+                const SizedBox(width: 9),
+                OutlinedButton(
+                    onPressed: onCreateCase, child: const Text('Create'))
+              ],
             ],
           ),
         ],
@@ -346,14 +434,23 @@ class StatusBadge extends StatelessWidget {
       StatusTone.muted => ZenomColors.surfaceSoft,
     };
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 3 : 5),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(5)),
+      padding: EdgeInsets.symmetric(
+          horizontal: compact ? 6 : 8, vertical: compact ? 3 : 5),
+      decoration: BoxDecoration(
+          color: background, borderRadius: BorderRadius.circular(5)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 5),
-          Text(copy.label, style: TextStyle(color: color, fontSize: compact ? 9 : 10, fontWeight: FontWeight.w700)),
+          Text(copy.label,
+              style: TextStyle(
+                  color: color,
+                  fontSize: compact ? 9 : 10,
+                  fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -361,7 +458,11 @@ class StatusBadge extends StatelessWidget {
 }
 
 class ZenomTag extends StatelessWidget {
-  const ZenomTag({super.key, required this.label, this.color = ZenomColors.muted, this.background = ZenomColors.surfaceSoft});
+  const ZenomTag(
+      {super.key,
+      required this.label,
+      this.color = ZenomColors.muted,
+      this.background = ZenomColors.surfaceSoft});
 
   final String label;
   final Color color;
@@ -371,8 +472,11 @@ class ZenomTag extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(5)),
-      child: Text(label, style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w700)),
+      decoration: BoxDecoration(
+          color: background, borderRadius: BorderRadius.circular(5)),
+      child: Text(label,
+          style: TextStyle(
+              color: color, fontSize: 9, fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -388,17 +492,34 @@ class CapabilityBadge extends StatelessWidget {
     final normalized = status.toLowerCase();
     final ready = normalized == 'ready';
     final error = normalized == 'error';
-    final color = ready ? ZenomColors.green : error ? ZenomColors.red : ZenomColors.amber;
-    final background = ready ? const Color(0xFFEDF4ED) : error ? ZenomColors.redSoft : ZenomColors.amberSoft;
+    final color = ready
+        ? ZenomColors.green
+        : error
+            ? ZenomColors.red
+            : ZenomColors.amber;
+    final background = ready
+        ? const Color(0xFFEDF4ED)
+        : error
+            ? ZenomColors.redSoft
+            : ZenomColors.amberSoft;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 3 : 5),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(5)),
+      padding: EdgeInsets.symmetric(
+          horizontal: compact ? 6 : 8, vertical: compact ? 3 : 5),
+      decoration: BoxDecoration(
+          color: background, borderRadius: BorderRadius.circular(5)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 5),
-          Text(capabilityLabel(status), style: TextStyle(color: color, fontSize: compact ? 9 : 10, fontWeight: FontWeight.w700)),
+          Text(capabilityLabel(status),
+              style: TextStyle(
+                  color: color,
+                  fontSize: compact ? 9 : 10,
+                  fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -410,13 +531,31 @@ enum StatusTone { ready, pending, error, muted }
 ({String label, StatusTone tone}) storageStatusCopy(String status) {
   return switch (status) {
     'uploaded' => (label: 'Stored and verified', tone: StatusTone.ready),
-    'already_exists' => (label: 'Already stored and verified', tone: StatusTone.ready),
-    'pending_upload' => (label: 'Upload pending verification', tone: StatusTone.pending),
-    'upload_failed' => (label: 'Storage could not be verified', tone: StatusTone.error),
-    'reconciliation_required' => (label: 'Storage needs reconciliation', tone: StatusTone.pending),
-    'deletion_pending' => (label: 'Deletion pending verification', tone: StatusTone.pending),
+    'already_exists' => (
+        label: 'Already stored and verified',
+        tone: StatusTone.ready
+      ),
+    'pending_upload' => (
+        label: 'Upload pending verification',
+        tone: StatusTone.pending
+      ),
+    'upload_failed' => (
+        label: 'Storage could not be verified',
+        tone: StatusTone.error
+      ),
+    'reconciliation_required' => (
+        label: 'Storage needs reconciliation',
+        tone: StatusTone.pending
+      ),
+    'deletion_pending' => (
+        label: 'Deletion pending verification',
+        tone: StatusTone.pending
+      ),
     'deleted' => (label: 'Deleted from storage', tone: StatusTone.muted),
-    'deletion_failed' => (label: 'Deletion needs review', tone: StatusTone.error),
+    'deletion_failed' => (
+        label: 'Deletion needs review',
+        tone: StatusTone.error
+      ),
     _ => (label: 'Storage status unavailable', tone: StatusTone.pending),
   };
 }
@@ -430,9 +569,23 @@ String formatBytes(int value) {
 String formatDate(DateTime? value, {String fallback = 'Date not confirmed'}) {
   if (value == null) return fallback;
   final local = value.toLocal();
-  final month = <String>['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][local.month - 1];
+  final month = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec'
+  ][local.month - 1];
   final minute = local.minute.toString().padLeft(2, '0');
-  final hour = local.hour == 0 ? 12 : (local.hour > 12 ? local.hour - 12 : local.hour);
+  final hour =
+      local.hour == 0 ? 12 : (local.hour > 12 ? local.hour - 12 : local.hour);
   final meridiem = local.hour >= 12 ? 'PM' : 'AM';
   return '$month ${local.day}, ${local.year} · $hour:$minute $meridiem';
 }
@@ -440,7 +593,9 @@ String formatDate(DateTime? value, {String fallback = 'Date not confirmed'}) {
 String destinationLabel(String? providerId) {
   return switch (providerId) {
     'supabase_storage' => 'Private Zenom storage',
-    'google_drive_pro' || 'google_drive_plus' => 'Approved external Drive account',
+    'google_drive_pro' ||
+    'google_drive_plus' =>
+      'Approved external Drive account',
     _ => 'Destination not confirmed',
   };
 }

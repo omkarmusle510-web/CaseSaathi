@@ -57,11 +57,13 @@ class ZenomTheme {
           side: const BorderSide(color: ZenomColors.line),
         ),
       ),
-      dividerTheme: const DividerThemeData(color: ZenomColors.line, thickness: 1, space: 1),
+      dividerTheme: const DividerThemeData(
+          color: ZenomColors.line, thickness: 1, space: 1),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: ZenomColors.surface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: ZenomColors.lineStrong),
@@ -79,7 +81,10 @@ class ZenomTheme {
           borderSide: const BorderSide(color: ZenomColors.red),
         ),
         hintStyle: const TextStyle(color: ZenomColors.mutedLight, fontSize: 13),
-        labelStyle: const TextStyle(color: ZenomColors.inkSecondary, fontSize: 12, fontWeight: FontWeight.w600),
+        labelStyle: const TextStyle(
+            color: ZenomColors.inkSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -114,8 +119,12 @@ class ZenomTheme {
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
             fontSize: 10,
-            fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-            color: states.contains(WidgetState.selected) ? ZenomColors.accentDark : ZenomColors.muted,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: states.contains(WidgetState.selected)
+                ? ZenomColors.accentDark
+                : ZenomColors.muted,
           ),
         ),
       ),

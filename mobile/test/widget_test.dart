@@ -10,7 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zenom_mobile/main.dart';
 
 void main() {
-  testWidgets('shows the explicit configuration state without Supabase values', (WidgetTester tester) async {
+  testWidgets('shows the explicit configuration state without Supabase values',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const ZenomApp());
 
     expect(find.text('Supabase is not configured.'), findsOneWidget);

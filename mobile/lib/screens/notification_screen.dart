@@ -75,9 +75,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 ),
                 if (notifications.page.unreadCount > 0)
                   Row(children: <Widget>[
-                    CapabilityBadge('${notifications.page.unreadCount} unread', compact: true),
+                    CapabilityBadge('${notifications.page.unreadCount} unread',
+                        compact: true),
                     const SizedBox(width: 6),
-                    TextButton(onPressed: notifications.markAllRead, child: const Text('Mark all read')),
+                    TextButton(
+                        onPressed: notifications.markAllRead,
+                        child: const Text('Mark all read')),
                   ]),
               ],
             ),
@@ -110,7 +113,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Text('No SMS, WhatsApp, email, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.', style: TextStyle(color: ZenomColors.muted, fontSize: 11, height: 1.5)),
+          const Text(
+              'No SMS, WhatsApp, email, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.',
+              style: TextStyle(
+                  color: ZenomColors.muted, fontSize: 11, height: 1.5)),
         ],
       ),
     );

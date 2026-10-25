@@ -25,7 +25,7 @@ class _FakePushClient implements PushClient {
   @override
   String get unavailableReason => isConfigured
       ? ''
-       : 'Push delivery is disabled in the in-app-only implementation.';
+      : 'Push delivery is disabled in the in-app-only implementation.';
 
   @override
   Stream<PushEvent> get events => _events.stream;

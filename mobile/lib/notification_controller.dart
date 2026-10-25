@@ -282,7 +282,9 @@ class NotificationController extends ChangeNotifier {
 
   Future<void> markAllRead() async {
     if (!canOperate) return;
-    final unread = page.notifications.where((item) => !item.isRead).toList(growable: false);
+    final unread = page.notifications
+        .where((item) => !item.isRead)
+        .toList(growable: false);
     for (final item in unread) {
       await markRead(item.id);
     }
