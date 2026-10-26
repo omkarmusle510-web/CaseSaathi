@@ -31,6 +31,13 @@ class ZenomRepositoryException implements Exception {
   String toString() => message;
 }
 
+bool isAppUnlockRequiredError(Object error) {
+  final message =
+      error is ZenomRepositoryException ? error.message : error.toString();
+  return RegExp(r'app lock verification is required', caseSensitive: false)
+      .hasMatch(message);
+}
+
 class ZenomRepository implements NotificationApi {
   ZenomRepository(
       {required this.client, required this.supabaseUrl, required this.anonKey});
@@ -424,53 +431,45 @@ class ZenomRepository implements NotificationApi {
     required List<int> bytes,
     required bool externalProcessingConsent,
   }) async {
-    final session = client.auth.currentSession;
-    final accessToken = session?.accessToken;
-    if (accessToken == null || accessToken.isEmpty) {
-      throw const ZenomRepositoryException(
-          'Sign in before uploading evidence.');
-    }
-
-    final request = http.MultipartRequest(
-      'POST',
-      Uri.parse(
-          '${supabaseUrl.replaceFirst(RegExp(r'/+$'), '')}/functions/v1/evidence'),
-    )
-      ..headers.addAll(<String, String>{
-        'Authorization': 'Bearer $accessToken',
-        'apikey': anonKey,
-        'Accept': 'application/json',
-        if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
-      })
-      ..fields['case_id'] = caseId
-      ..fields['external_processing_consent'] =
-          externalProcessingConsent.toString()
-      ..files.add(http.MultipartFile.fromBytes('file', bytes,
-          filename: filename,
-          contentType: evidenceContentType(filename, bytes)));
-    if (incidentId != null && incidentId.trim().isNotEmpty) {
-      request.fields['incident_id'] = incidentId.trim();
-    }
-
     try {
-      final streamed = await request.send();
-      final response = await http.Response.fromStream(streamed);
-      final payload = _decodeResponse(response.body);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ZenomRepositoryException(
-            stringValue(payload['error'], 'Evidence upload failed.'));
-      }
-      return EvidenceUploadResult.fromJson(payload);
+      // Use Supabase's FunctionsClient just like the website. It injects the
+      // current access token through AuthHttpClient and refreshes an expired
+      // session before sending the multipart request. A manually constructed
+      // request using currentSession can otherwise send a stale JWT.
+      final response = await client.functions.invoke(
+        'evidence',
+        body: <String, String>{
+          'case_id': caseId,
+          'external_processing_consent': externalProcessingConsent.toString(),
+          if (incidentId != null && incidentId.trim().isNotEmpty)
+            'incident_id': incidentId.trim(),
+        },
+        files: <http.MultipartFile>[
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: filename,
+            contentType: evidenceContentType(filename, bytes),
+          ),
+        ],
+        headers: <String, String>{
+          if (_appUnlockToken.isNotEmpty) 'x-zenom-app-lock': _appUnlockToken,
+        },
+      );
+      return EvidenceUploadResult.fromJson(_functionPayload(response.data));
     } on ZenomRepositoryException {
       rethrow;
     } catch (error) {
       throw ZenomRepositoryException(
-          _safeError(error, 'Evidence upload failed.'));
+          _functionError(error, 'Evidence upload failed.'));
     }
   }
 
   Future<DownloadedEvidence> downloadEvidence(String evidenceId) async {
-    final session = client.auth.currentSession;
+    // getSession() performs the same refresh-aware lookup used by Supabase's
+    // authenticated HTTP clients. Reading currentSession directly can leave a
+    // long-lived mobile app sending an expired access token.
+    final session = await client.auth.getSession();
     final accessToken = session?.accessToken;
     if (accessToken == null || accessToken.isEmpty) {
       throw const ZenomRepositoryException(
@@ -515,5 +514,31 @@ class ZenomRepository implements NotificationApi {
     } catch (_) {
       return <String, dynamic>{};
     }
+  }
+
+  JsonMap _functionPayload(dynamic value) {
+    if (value is Map) return Map<String, dynamic>.from(value);
+    if (value is String) return _decodeResponse(value);
+    return <String, dynamic>{};
+  }
+
+  String _functionError(Object error, String fallback) {
+    dynamic details;
+    try {
+      details = (error as dynamic).details;
+    } catch (_) {
+      details = null;
+    }
+    if (details is Map) {
+      final message = stringValue(details['error']);
+      if (message.isNotEmpty) return message;
+    }
+    if (details is String) {
+      final payload = _decodeResponse(details);
+      final message = stringValue(payload['error']);
+      if (message.isNotEmpty) return message;
+      if (details.trim().isNotEmpty) return details.trim();
+    }
+    return _safeError(error, fallback);
   }
 }

@@ -346,20 +346,32 @@ class _TimelineScreenState extends State<TimelineScreen> {
     return FieldLabel(
         label: label,
         child: OutlinedButton.icon(
-            onPressed: () async {
-              final date = await showDatePicker(
-                  context: context,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(2100),
-                  initialDate: value ?? DateTime.now());
-              if (date != null) onChanged(date);
-            },
+            onPressed: () => _pickDateTime(context, value, onChanged),
             icon: const Icon(Icons.calendar_today_outlined, size: 15),
             label: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(value == null
                     ? 'Date not confirmed'
                     : formatDate(value, fallback: 'Date not confirmed')))));
+  }
+
+  Future<void> _pickDateTime(BuildContext context, DateTime? value,
+      ValueChanged<DateTime?> onChanged) async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+        context: context,
+        firstDate: DateTime(2000),
+        lastDate: DateTime(2100),
+        initialDate: value ?? now);
+    if (date == null || !context.mounted) return;
+    final initialTime = value == null
+        ? TimeOfDay.fromDateTime(now)
+        : TimeOfDay.fromDateTime(value);
+    final time =
+        await showTimePicker(context: context, initialTime: initialTime);
+    if (time == null) return;
+    onChanged(
+        DateTime(date.year, date.month, date.day, time.hour, time.minute));
   }
 
   Future<void> _saveIncident() async {

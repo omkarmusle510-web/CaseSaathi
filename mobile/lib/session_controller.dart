@@ -717,6 +717,10 @@ class ZenomController extends ChangeNotifier {
         selectedCaseId = '';
       }
     } catch (error) {
+      if (isAppUnlockRequiredError(error)) {
+        lock();
+        return;
+      }
       workspaceError = _message(error, 'Workspace data could not be loaded.');
     } finally {
       workspaceLoading = false;
@@ -732,6 +736,10 @@ class ZenomController extends ChangeNotifier {
     try {
       storageStatus = await repository.getStorageStatus();
     } catch (error) {
+      if (isAppUnlockRequiredError(error)) {
+        lock();
+        return;
+      }
       storageStatus = null;
       storageError = _message(error, 'Storage status could not be checked.');
     } finally {
@@ -838,7 +846,14 @@ class ZenomController extends ChangeNotifier {
       }
       return stored;
     } catch (error) {
-      setNotice(_message(error, 'Evidence upload failed.'), NoticeType.error);
+      if (isAppUnlockRequiredError(error)) {
+        lock();
+        setNotice(
+            'Your private workspace was locked. Unlock the app again to continue.',
+            NoticeType.warning);
+      } else {
+        setNotice(_message(error, 'Evidence upload failed.'), NoticeType.error);
+      }
       return false;
     } finally {
       busy = false;
@@ -856,8 +871,15 @@ class ZenomController extends ChangeNotifier {
           NoticeType.success);
       return result;
     } catch (error) {
-      setNotice(
-          _message(error, 'Evidence retrieval failed.'), NoticeType.error);
+      if (isAppUnlockRequiredError(error)) {
+        lock();
+        setNotice(
+            'Your private workspace was locked. Unlock the app again to continue.',
+            NoticeType.warning);
+      } else {
+        setNotice(
+            _message(error, 'Evidence retrieval failed.'), NoticeType.error);
+      }
       return null;
     } finally {
       busy = false;
@@ -896,8 +918,15 @@ class ZenomController extends ChangeNotifier {
               ? NoticeType.success
               : NoticeType.warning);
     } catch (error) {
-      setNotice(
-          _message(error, 'Evidence reconciliation failed.'), NoticeType.error);
+      if (isAppUnlockRequiredError(error)) {
+        lock();
+        setNotice(
+            'Your private workspace was locked. Unlock the app again to continue.',
+            NoticeType.warning);
+      } else {
+        setNotice(_message(error, 'Evidence reconciliation failed.'),
+            NoticeType.error);
+      }
     } finally {
       busy = false;
       notifyListeners();
@@ -966,8 +995,15 @@ class ZenomController extends ChangeNotifier {
       setNotice(successMessage, NoticeType.success);
       return true;
     } catch (error) {
-      setNotice(
-          _message(error, 'The protected operation failed.'), NoticeType.error);
+      if (isAppUnlockRequiredError(error)) {
+        lock();
+        setNotice(
+            'Your private workspace was locked. Unlock the app again to continue.',
+            NoticeType.warning);
+      } else {
+        setNotice(_message(error, 'The protected operation failed.'),
+            NoticeType.error);
+      }
       return false;
     } finally {
       busy = false;
