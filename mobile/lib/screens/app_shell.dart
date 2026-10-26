@@ -2,11 +2,13 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import '../emergency_location.dart';
 import '../session_controller.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'complaint_screen.dart';
 import 'dashboard_screen.dart';
+import 'emergency_location_widgets.dart';
 import 'evidence_vault_screen.dart';
 import 'privacy_screen.dart';
 import 'notification_screen.dart';
@@ -376,23 +378,15 @@ class _AppShellState extends State<AppShell> {
     final alertCopy = linked > 0
         ? 'create in-app alerts for your $linked linked Trusted Circle account${linked == 1 ? '' : 's'}'
         : 'not alert anyone, because no Trusted Circle account is linked yet';
-    final confirmed = await showDialog<bool>(
+    final locationPreview = await showDialog<Future<LocationLookup>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Trigger an emergency event?'),
-        content: Text(
-            'This device locks immediately. Zenom will create one server-recorded event, attempt one location snapshot under your existing consent, and $alertCopy. Emergency services are not contacted and location is not continuously tracked.'),
-        actions: <Widget>[
-          TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Confirm Emergency')),
-        ],
-      ),
+      builder: (dialogContext) => EmergencyConfirmDialog(
+          controller: widget.controller, alertCopy: alertCopy),
     );
-    if (confirmed == true) await widget.controller.triggerManualEmergency();
+    if (locationPreview != null) {
+      await widget.controller
+          .triggerManualEmergency(locationPreview: locationPreview);
+    }
   }
 
   Widget _drawerItem(AppSection section, String label, IconData icon,

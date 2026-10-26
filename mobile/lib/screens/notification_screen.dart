@@ -5,6 +5,7 @@ import '../notification_models.dart';
 import '../session_controller.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'emergency_location_widgets.dart';
 
 class LockedNotificationView extends StatelessWidget {
   const LockedNotificationView({super.key});
@@ -223,6 +224,17 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       fontSize: 10,
                       fontFamily: 'monospace')),
             ],
+            if (_locationLabel(item) case final label?) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(label,
+                  key: Key('notification-location-${item.id}'),
+                  style: const TextStyle(
+                      color: ZenomColors.inkSecondary,
+                      fontSize: 10,
+                      height: 1.5)),
+              if (item.mapsUrl case final url?)
+                MapsLinkButton(controller: widget.controller, url: url),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -283,5 +295,28 @@ class _NotificationScreenState extends State<NotificationScreen> {
     return text.length >= 16
         ? text.substring(0, 16).replaceFirst('T', ' · ')
         : text;
+  }
+
+  String? _locationLabel(NotificationRecord item) {
+    switch (item.locationStatus) {
+      case 'available':
+        if (item.mapsUrl == null) {
+          return 'Location: no usable coordinates were recorded.';
+        }
+        final accuracy = item.accuracyMeters;
+        return <String>[
+          'Location shared: ${item.latitude!.toStringAsFixed(5)}, ${item.longitude!.toStringAsFixed(5)}',
+          if (accuracy != null) '±${accuracy.round()} m',
+          if (item.locationCapturedAt != null)
+            'captured ${_dateLabel(item.locationCapturedAt)}',
+          if (item.locationStale) 'recent snapshot, not live',
+        ].join(' · ');
+      case 'permission_denied':
+        return 'Location: not shared (location sharing is off for this account).';
+      case 'unavailable':
+        return 'Location: unavailable when the emergency was recorded.';
+      default:
+        return null;
+    }
   }
 }

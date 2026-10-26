@@ -1,3 +1,4 @@
+import 'emergency_location.dart';
 import 'models.dart';
 
 enum PushPermissionStatus {
@@ -126,6 +127,13 @@ class NotificationRecord {
     this.readAt,
     this.acknowledgedAt,
     this.referenceCode,
+    this.triggerType,
+    this.locationStatus,
+    this.latitude,
+    this.longitude,
+    this.accuracyMeters,
+    this.locationCapturedAt,
+    this.locationStale = false,
   });
 
   final String id;
@@ -136,9 +144,19 @@ class NotificationRecord {
   final DateTime? readAt;
   final DateTime? acknowledgedAt;
   final String? referenceCode;
+  final String? triggerType;
+  final String? locationStatus;
+  final double? latitude;
+  final double? longitude;
+  final double? accuracyMeters;
+  final DateTime? locationCapturedAt;
+  final bool locationStale;
 
   bool get isRead => readAt != null;
   bool get isAcknowledged => acknowledgedAt != null;
+
+  String? get mapsUrl =>
+      locationStatus == 'available' ? googleMapsUrl(latitude, longitude) : null;
 
   NotificationRecord copyWith({
     String? type,
@@ -161,6 +179,13 @@ class NotificationRecord {
       acknowledgedAt:
           clearAcknowledgedAt ? null : (acknowledgedAt ?? this.acknowledgedAt),
       referenceCode: referenceCode ?? this.referenceCode,
+      triggerType: triggerType,
+      locationStatus: locationStatus,
+      latitude: latitude,
+      longitude: longitude,
+      accuracyMeters: accuracyMeters,
+      locationCapturedAt: locationCapturedAt,
+      locationStale: locationStale,
     );
   }
 
@@ -175,8 +200,22 @@ class NotificationRecord {
             dateValue(json['acknowledgedAt'] ?? json['acknowledged_at']),
         referenceCode:
             nullableString(json['referenceCode'] ?? json['reference_code']),
+        triggerType:
+            nullableString(json['triggerType'] ?? json['trigger_type']),
+        locationStatus:
+            nullableString(json['locationStatus'] ?? json['location_status']),
+        latitude: _doubleValue(json['latitude']),
+        longitude: _doubleValue(json['longitude']),
+        accuracyMeters:
+            _doubleValue(json['accuracyMeters'] ?? json['accuracy_meters']),
+        locationCapturedAt: dateValue(
+            json['locationCapturedAt'] ?? json['location_captured_at']),
+        locationStale:
+            (json['locationStale'] ?? json['location_stale']) == true,
       );
 }
+
+double? _doubleValue(dynamic value) => value is num ? value.toDouble() : null;
 
 class NotificationCursor {
   const NotificationCursor({required this.createdAt, required this.id});

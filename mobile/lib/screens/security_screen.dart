@@ -5,6 +5,7 @@ import '../models.dart';
 import '../session_controller.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'emergency_location_widgets.dart';
 import 'trusted_circle_screen.dart';
 
 class SecurityUnavailableScreen extends StatelessWidget {
@@ -483,6 +484,14 @@ class _AppLockScreenState extends State<AppLockScreen> {
                               message: notice.message, type: notice.type),
                         if (recovery != null) ...<Widget>[
                           _recoveryPanel(recovery),
+                          const SizedBox(height: 14),
+                        ],
+                        if (controller.emergencyLocation != null) ...<Widget>[
+                          ZenomPanel(
+                            child: EmergencyLocationStatusPanel(
+                                controller: controller,
+                                outcome: controller.emergencyLocation!),
+                          ),
                           const SizedBox(height: 14),
                         ],
                         ZenomPanel(

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_lock_policy.dart';
 import 'complaint_draft_store.dart';
+import 'emergency_location.dart';
 import 'models.dart';
 import 'notification_controller.dart';
 import 'notification_models.dart';
@@ -29,8 +30,10 @@ class ZenomController extends ChangeNotifier {
     InstallationStore? installationStore,
     AppLockPolicy? lockPolicy,
     ComplaintDraftStore? draftStore,
+    EmergencyLocator? locator,
   })  : lockPolicy = lockPolicy ?? AppLockPolicy(),
         draftStore = draftStore ?? ComplaintDraftStore(),
+        locator = locator ?? const GeolocatorEmergencyLocator(),
         notifications = NotificationController(
           api: repository,
           pushClient: pushClient ??
@@ -49,6 +52,7 @@ class ZenomController extends ChangeNotifier {
   final NotificationController notifications;
   final AppLockPolicy lockPolicy;
   final ComplaintDraftStore draftStore;
+  final EmergencyLocator locator;
 
   Session? _session;
   StreamSubscription<AuthState>? _authSubscription;
@@ -69,10 +73,8 @@ class ZenomController extends ChangeNotifier {
   AppNotice? notice;
   bool emergencyInFlight = false;
   RecoveryStatus? emergencyRecovery;
-  double? _lastEmergencyLatitude;
-  double? _lastEmergencyLongitude;
-  double? _lastEmergencyAccuracy;
-  DateTime? _lastEmergencyCapturedAt;
+  EmergencyLocationOutcome? emergencyLocation;
+  LocationFix? _lastEmergencyFix;
 
   Session? get session => _session;
 
@@ -133,6 +135,8 @@ class ZenomController extends ChangeNotifier {
       securityBusy = false;
       unlocked = false;
       emergencyRecovery = null;
+      emergencyLocation = null;
+      _lastEmergencyFix = null;
       notifyListeners();
       return;
     }
@@ -145,6 +149,8 @@ class ZenomController extends ChangeNotifier {
     selectedCaseId = '';
     unlocked = false;
     emergencyRecovery = null;
+    emergencyLocation = null;
+    _lastEmergencyFix = null;
     repository.clearAppUnlockToken();
     notifications.onSessionStarted();
     notifyListeners();
@@ -383,6 +389,7 @@ class ZenomController extends ChangeNotifier {
         }
         repository.setAppUnlockToken(unlockToken);
         emergencyRecovery = null;
+        emergencyLocation = null;
         unlocked = true;
         await notifications.onUnlock();
         await refreshAll();
@@ -415,71 +422,78 @@ class ZenomController extends ChangeNotifier {
     }
   }
 
-  Future<void> _captureEmergencyLocation(String eventId) async {
+  Future<LocationLookup> previewEmergencyLocation() async {
     if (securityStatus?.locationConsent != true) {
-      await repository
-          .updateEmergencyLocation(
-              eventId: eventId, status: 'permission_denied')
-          .catchError((_) => <String, dynamic>{});
-      return;
+      return const LocationLookup.failed(LocationFailure.consentOff);
     }
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        await repository.updateEmergencyLocation(
-            eventId: eventId, status: 'unavailable');
-        return;
-      }
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever ||
-          permission == LocationPermission.unableToDetermine) {
-        await repository.updateEmergencyLocation(
-            eventId: eventId, status: 'permission_denied');
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 10)),
-      );
-      await repository.updateEmergencyLocation(
-        eventId: eventId,
-        status: 'available',
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracyMeters: position.accuracy,
-        capturedAt: position.timestamp.toUtc(),
-        stale: false,
-      );
-      _lastEmergencyLatitude = position.latitude;
-      _lastEmergencyLongitude = position.longitude;
-      _lastEmergencyAccuracy = position.accuracy;
-      _lastEmergencyCapturedAt = position.timestamp.toUtc();
-    } catch (_) {
-      final capturedAt = _lastEmergencyCapturedAt;
-      if (_lastEmergencyLatitude != null &&
-          _lastEmergencyLongitude != null &&
-          capturedAt != null &&
-          DateTime.now().toUtc().difference(capturedAt).inMinutes <= 15) {
-        await repository
-            .updateEmergencyLocation(
-              eventId: eventId,
-              status: 'available',
-              latitude: _lastEmergencyLatitude,
-              longitude: _lastEmergencyLongitude,
-              accuracyMeters: _lastEmergencyAccuracy,
-              capturedAt: capturedAt,
-              stale: true,
-            )
-            .catchError((_) => <String, dynamic>{});
-      } else {
-        await repository
-            .updateEmergencyLocation(eventId: eventId, status: 'unavailable')
-            .catchError((_) => <String, dynamic>{});
-      }
-    }
+    return locator.locate();
   }
 
-  Future<void> triggerManualEmergency() async {
+  Future<void> _captureEmergencyLocation(String eventId,
+      {Future<LocationLookup>? preview, int? recipientCount}) async {
+    emergencyLocation = EmergencyLocationOutcome.locating;
+    notifyListeners();
+    LocationLookup lookup;
+    if (securityStatus?.locationConsent != true) {
+      lookup = const LocationLookup.failed(LocationFailure.consentOff);
+    } else {
+      lookup = await (preview ?? locator.locate()).catchError(
+          (_) => const LocationLookup.failed(LocationFailure.error));
+    }
+    final now = DateTime.now();
+    final previewFix = lookup.fix;
+    if (previewFix != null && !previewFix.isFresh(now)) {
+      lookup = const LocationLookup.failed(LocationFailure.timedOut);
+    }
+    final last = _lastEmergencyFix;
+    if (lookup.fix == null &&
+        (lookup.failure == LocationFailure.timedOut ||
+            lookup.failure == LocationFailure.error) &&
+        last != null &&
+        last.isFresh(now)) {
+      lookup = LocationLookup.found(LocationFix(
+          latitude: last.latitude,
+          longitude: last.longitude,
+          accuracyMeters: last.accuracyMeters,
+          capturedAt: last.capturedAt,
+          stale: true));
+    }
+
+    final fix = lookup.fix;
+    EmergencyLocationOutcome outcome;
+    if (fix == null) {
+      final failure = lookup.failure ?? LocationFailure.error;
+      outcome = EmergencyLocationOutcome.unavailable(failure);
+      await repository
+          .updateEmergencyLocation(
+              eventId: eventId, status: locationFailureServerStatus(failure))
+          .catchError((_) => <String, dynamic>{});
+    } else {
+      try {
+        final response = await repository.updateEmergencyLocation(
+          eventId: eventId,
+          status: 'available',
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          accuracyMeters: fix.accuracyMeters,
+          capturedAt: fix.capturedAt,
+          stale: fix.stale,
+        );
+        outcome = EmergencyLocationOutcome.fromServer(
+            stringValue(response['status']), fix,
+            recipientCount: recipientCount);
+        if (!fix.stale) _lastEmergencyFix = fix;
+      } catch (_) {
+        outcome = EmergencyLocationOutcome.fromServer('', fix,
+            recipientCount: recipientCount);
+      }
+    }
+    emergencyLocation = outcome;
+    notifyListeners();
+  }
+
+  Future<void> triggerManualEmergency(
+      {Future<LocationLookup>? locationPreview}) async {
     if (emergencyInFlight || !canOperate) return;
     emergencyInFlight = true;
     securityBusy = true;
@@ -487,6 +501,7 @@ class ZenomController extends ChangeNotifier {
     // The unlock token must survive until the request is sent, so the server
     // session is revoked only after the backend responds.
     _enterLocalLock(revokeServerSession: false);
+    emergencyLocation = null;
     emergencyRecovery = const RecoveryStatus(
       status: 'requesting',
       message:
@@ -515,13 +530,17 @@ class ZenomController extends ChangeNotifier {
             : 'Emergency event recorded. No linked Trusted Circle account was available, so no alert was created. Emergency services were not contacted.',
         count > 0 ? NoticeType.success : NoticeType.warning,
       );
-      unawaited(_captureEmergencyLocation(result.eventId!));
+      unawaited(_captureEmergencyLocation(result.eventId!,
+          preview: locationPreview, recipientCount: count));
     } catch (error) {
       emergencyRecovery = RecoveryStatus(
         status: 'event_unconfirmed',
         message:
             'Local lockdown is active, but the server did not confirm an emergency event (${_message(error, 'request failed')}). No Trusted Circle alert was created. Unlock with your app PIN to try again.',
       );
+      emergencyLocation = const EmergencyLocationOutcome(
+          EmergencyLocationState.notAttached,
+          'No location was shared because the emergency event was not recorded.');
       setNotice(
           'The emergency event could not be confirmed. This device is locked locally.',
           NoticeType.error);
@@ -551,6 +570,7 @@ class ZenomController extends ChangeNotifier {
           return false;
         }
         emergencyRecovery = null;
+        emergencyLocation = null;
         repository.setAppUnlockToken(unlockToken);
         unlocked = true;
         await notifications.onUnlock();
