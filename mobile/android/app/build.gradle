@@ -35,6 +35,14 @@ android {
     }
 }
 
+// Keep the distributable artifact name stable for local builds and release
+// hosting without changing the installed application ID.
+android.applicationVariants.all { variant ->
+    variant.outputs.all {
+        outputFileName = "zenom.apk"
+    }
+}
+
 flutter {
     source "../.."
 }

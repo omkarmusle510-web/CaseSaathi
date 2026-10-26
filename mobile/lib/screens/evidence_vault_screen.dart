@@ -26,9 +26,24 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
   Uint8List? _pickedBytes;
   bool _externalConsent = false;
   bool _picking = false;
+  final _incidentTitle = TextEditingController();
+  final _incidentDescription = TextEditingController();
+  final _eventLabel = TextEditingController();
+  String _certainty = 'user_reported';
+  String _eventIncidentId = '';
+  DateTime? _incidentDate;
+  DateTime? _eventDate;
   final _uploadFormKey = GlobalKey();
 
   ZenomController get controller => widget.controller;
+
+  @override
+  void dispose() {
+    _incidentTitle.dispose();
+    _incidentDescription.dispose();
+    _eventLabel.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -229,6 +244,27 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
+              final incidentPanel = _incidentPanel(context, uploadCaseId);
+              final eventPanel = _eventPanel(context, caseIncidents);
+              return constraints.maxWidth < 680
+                  ? Column(children: <Widget>[
+                      incidentPanel,
+                      const SizedBox(height: 14),
+                      eventPanel,
+                    ])
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(child: incidentPanel),
+                        const SizedBox(width: 14),
+                        Expanded(child: eventPanel),
+                      ],
+                    );
+            },
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
               final checklist = ZenomPanel(
                   title: 'Evidence checklist',
                   child: Column(children: const <Widget>[
@@ -380,6 +416,188 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
         _externalConsent = false;
       });
     }
+  }
+
+  Widget _incidentPanel(BuildContext context, String caseId) {
+    return ZenomPanel(
+      eyebrow: 'ADD AN INCIDENT',
+      title: 'Record what happened',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+              'Incident title and description are required. A date is optional and stays user-reported when supplied.',
+              style: TextStyle(
+                  color: ZenomColors.muted, fontSize: 10, height: 1.45)),
+          const SizedBox(height: 12),
+          FieldLabel(
+              label: 'Incident title',
+              child: TextField(
+                  controller: _incidentTitle,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                      hintText: 'A neutral description of the incident'))),
+          FieldLabel(
+              label: 'Description',
+              child: TextField(
+                  controller: _incidentDescription,
+                  minLines: 3,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                      hintText: 'Your words, not an automated conclusion.'))),
+          _datePickerRow(context, 'Occurred on (optional)', _incidentDate,
+              (date) => setState(() => _incidentDate = date)),
+          SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                  onPressed:
+                      caseId.isEmpty || controller.busy ? null : _saveIncident,
+                  icon: const Icon(Icons.save_outlined, size: 16),
+                  label: Text(controller.busy ? 'Saving…' : 'Save incident'))),
+        ],
+      ),
+    );
+  }
+
+  Widget _eventPanel(BuildContext context, List<IncidentRecord> incidents) {
+    final activeIncidentId =
+        incidents.any((item) => item.id == _eventIncidentId)
+            ? _eventIncidentId
+            : '';
+    return ZenomPanel(
+      eyebrow: 'ADD A TIMELINE NOTE',
+      title: 'Keep chronology source-labelled',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          FieldLabel(
+              label: 'Event label',
+              child: TextField(
+                  controller: _eventLabel,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                      hintText: 'e.g. Message received'))),
+          _datePickerRow(context, 'Happened on (optional)', _eventDate,
+              (date) => setState(() => _eventDate = date)),
+          FieldLabel(
+              label: 'Certainty',
+              child: DropdownButtonFormField<String>(
+                  initialValue: _certainty,
+                  items: const <DropdownMenuItem<String>>[
+                    DropdownMenuItem(
+                        value: 'user_reported', child: Text('User reported')),
+                    DropdownMenuItem(
+                        value: 'metadata', child: Text('Imported metadata')),
+                    DropdownMenuItem(
+                        value: 'uncertain', child: Text('Uncertain'))
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _certainty = value ?? 'user_reported'))),
+          FieldLabel(
+              label: 'Associated incident (optional)',
+              child: DropdownButtonFormField<String>(
+                  initialValue:
+                      activeIncidentId.isEmpty ? null : activeIncidentId,
+                  hint: const Text('Unassociated note'),
+                  isExpanded: true,
+                  items: <DropdownMenuItem<String>>[
+                    const DropdownMenuItem(
+                        value: '', child: Text('Unassociated note')),
+                    ...incidents.map((item) => DropdownMenuItem(
+                        value: item.id,
+                        child:
+                            Text(item.title, overflow: TextOverflow.ellipsis)))
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _eventIncidentId = value ?? ''))),
+          SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                  onPressed:
+                      controller.busy || controller.effectiveCaseId.isEmpty
+                          ? null
+                          : _saveEvent,
+                  icon: const Icon(Icons.add, size: 16),
+                  label: Text(
+                      controller.busy ? 'Saving…' : 'Save timeline event'))),
+        ],
+      ),
+    );
+  }
+
+  Widget _datePickerRow(BuildContext context, String label, DateTime? value,
+      ValueChanged<DateTime?> onChanged) {
+    return FieldLabel(
+        label: label,
+        child: OutlinedButton.icon(
+            onPressed: () => _pickDateTime(context, value, onChanged),
+            icon: const Icon(Icons.calendar_today_outlined, size: 15),
+            label: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(value == null
+                    ? 'Date not confirmed'
+                    : formatDate(value, fallback: 'Date not confirmed')))));
+  }
+
+  Future<void> _pickDateTime(BuildContext context, DateTime? value,
+      ValueChanged<DateTime?> onChanged) async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+        context: context,
+        firstDate: DateTime(2000),
+        lastDate: DateTime(2100),
+        initialDate: value ?? now);
+    if (date == null || !context.mounted) return;
+    final initialTime = value == null
+        ? TimeOfDay.fromDateTime(now)
+        : TimeOfDay.fromDateTime(value);
+    final time =
+        await showTimePicker(context: context, initialTime: initialTime);
+    if (time == null) return;
+    onChanged(
+        DateTime(date.year, date.month, date.day, time.hour, time.minute));
+  }
+
+  Future<void> _saveIncident() async {
+    if (_incidentTitle.text.trim().isEmpty ||
+        _incidentDescription.text.trim().isEmpty) {
+      controller.setNotice(
+          'Incident title and description are required.', NoticeType.warning);
+      return;
+    }
+    final saved = await controller.createIncident(
+        title: _incidentTitle.text,
+        description: _incidentDescription.text,
+        occurredAt: _incidentDate);
+    if (!saved || !mounted) return;
+    _incidentTitle.clear();
+    _incidentDescription.clear();
+    setState(() => _incidentDate = null);
+  }
+
+  Future<void> _saveEvent() async {
+    if (_eventLabel.text.trim().isEmpty) {
+      controller.setNotice('Timeline label is required.', NoticeType.warning);
+      return;
+    }
+    final incidents = controller.workspace.incidents
+        .where((item) => item.caseId == controller.effectiveCaseId)
+        .toList();
+    final incidentId = incidents.any((item) => item.id == _eventIncidentId)
+        ? _eventIncidentId
+        : '';
+    final saved = await controller.createTimelineEvent(
+        incidentId: incidentId.isEmpty ? null : incidentId,
+        label: _eventLabel.text,
+        happenedAt: _eventDate,
+        certainty: _certainty);
+    if (!saved || !mounted) return;
+    _eventLabel.clear();
+    setState(() {
+      _eventDate = null;
+      _eventIncidentId = '';
+    });
   }
 }
 
