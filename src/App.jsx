@@ -43,6 +43,15 @@ import {
   TrustedInvitationAcceptView,
 } from "./security.jsx";
 import {
+  describeEmergencyAlert,
+  describeLocationOutcome,
+  isFreshFix,
+  LOCATION_FAILURE,
+  locationFailureServerStatus,
+  requestBrowserLocation,
+} from "./lib/emergencyLocation.js";
+import { EmergencyLocationPreview } from "./emergencyLocationViews.jsx";
+import {
   InboxView,
   NotificationPreferencesPanel,
   NotificationUnreadSync,
@@ -63,6 +72,11 @@ const SECONDARY_VIEWS = [
   { id: "privacy", label: "Privacy & Account" },
   { id: "storage-admin", label: "Storage Administration" },
 ];
+
+// Set VITE_ZENOM_APK_URL to the verified public release asset URL when the
+// APK has been published. Keeping this empty prevents the website from
+// claiming a download exists before hosting is configured.
+const APK_DOWNLOAD_URL = import.meta.env.VITE_ZENOM_APK_URL || "";
 
 const STORAGE_STATUS_COPY = {
   uploaded: { label: "Available", tone: "ready" },
@@ -85,6 +99,7 @@ const ICON_PATHS = {
   file: <><path d="M6 3.5h7l5 5V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" /><path d="M13 3.5V9h5M8 13h8M8 16.5h5" /></>,
   settings: <><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="m19.4 15 .1.1a1.7 1.7 0 0 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 0 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 0 1-2.4-2.4l.1-.1a1.7 1.7 0 0 0-1.2-2.9H4a1.7 1.7 0 0 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 0 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V4a1.7 1.7 0 0 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 0 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 0 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2.9Z" /></>,
   upload: <><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4" /></>,
+  download: <><path d="M12 4v12" /><path d="m7 11 5 5 5-5" /><path d="M5 19h14" /></>,
   search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
   arrow: <><path d="M5 12h13" /><path d="m13 6 6 6-6 6" /></>,
@@ -251,8 +266,8 @@ function Navigation({ activeView, onNavigate, onEmergency, isAdmin, workspace, u
   );
 }
 
-function EmergencyConfirmation({ busy, trustedContactCount = 0, onCancel, onConfirm }) {
-  return <div className="modal-backdrop"><section className="modal emergency-confirmation" role="dialog" aria-modal="true" aria-labelledby="emergency-confirmation-title"><div className="modal-head"><div><p className="eyebrow">SAFETY ACTION</p><h2 id="emergency-confirmation-title">Trigger an emergency event?</h2></div><button className="icon-button" type="button" aria-label="Cancel" onClick={onCancel} disabled={busy}>×</button></div><p>{trustedContactCount > 0 ? `This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, notify ${trustedContactCount} linked Trusted Circle contact${trustedContactCount === 1 ? "" : "s"} inside Zenom, and lock this app.` : "This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, and lock this app. Because no linked Trusted Circle contacts are configured, no recipient will be notified."}</p><p><strong>Location is not continuously tracked.</strong> If no fresh fix is available, Zenom records the location as unavailable or uses only a timestamped snapshot still within the short freshness window.</p><div className="modal-actions"><button className="button secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button><button className="button danger" type="button" onClick={onConfirm} disabled={busy}>{busy ? "Activating…" : "Confirm Emergency"}</button></div></section></div>;
+function EmergencyConfirmation({ busy, trustedContactCount = 0, locationPreview, onCancel, onConfirm }) {
+  return <div className="modal-backdrop"><section className="modal emergency-confirmation" role="dialog" aria-modal="true" aria-labelledby="emergency-confirmation-title"><div className="modal-head"><div><p className="eyebrow">SAFETY ACTION</p><h2 id="emergency-confirmation-title">Trigger an emergency event?</h2></div><button className="icon-button" type="button" aria-label="Cancel" onClick={onCancel} disabled={busy}>×</button></div><p>{trustedContactCount > 0 ? `This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, notify ${trustedContactCount} linked Trusted Circle contact${trustedContactCount === 1 ? "" : "s"} inside Zenom, and lock this app.` : "This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, and lock this app. Because no linked Trusted Circle contacts are configured, no recipient will be notified."}</p><p><strong>Location is not continuously tracked.</strong> If no fresh fix is available, Zenom records the location as unavailable or uses only a timestamped snapshot still within the short freshness window.</p><EmergencyLocationPreview preview={locationPreview} /><div className="modal-actions"><button className="button secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button><button className="button danger" type="button" onClick={onConfirm} disabled={busy}>{busy ? "Activating…" : "Confirm Emergency"}</button></div></section></div>;
 }
 
 function RecipientInboxView({ session, security, busy, onSession, onAcceptRequest, onDeclineRequest }) {
@@ -767,6 +782,11 @@ export default function App() {
   const [showEmergencyConfirm, setShowEmergencyConfirm] = useState(false);
   const [emergencyRecovery, setEmergencyRecovery] = useState(null);
   const emergencyInFlightRef = useRef(false);
+  const [emergencyPreview, setEmergencyPreview] = useState(null);
+  const emergencyPreviewRef = useRef(null);
+  const lastEmergencyFixRef = useRef(null);
+  const [emergencyLocation, setEmergencyLocation] = useState(null);
+  const [emergencyAlert, setEmergencyAlert] = useState(null);
 
   const selectedCase = workspace.cases.find((item) => item.id === selectedCaseId) || workspace.cases[0] || null;
   const effectiveCaseId = selectedCase?.id || "";
@@ -805,6 +825,7 @@ export default function App() {
       setStorageState({ status: "idle", error: null });
       setUnreadNotificationCount(0);
       setEmergencyRecovery(null);
+      resetEmergencyLocationState();
     } else if (changed) {
       clearAppUnlockToken();
       setUnlocked(false);
@@ -816,6 +837,7 @@ export default function App() {
       setStorageState({ status: "idle", error: null });
       setUnreadNotificationCount(0);
       setEmergencyRecovery(null);
+      resetEmergencyLocationState();
     }
   }
 
@@ -829,6 +851,11 @@ export default function App() {
     setStorageState({ status: "idle", error: null });
     setUnreadNotificationCount(0);
   }
+
+  useEffect(() => {
+    // Earlier builds kept the last precise emergency fix in localStorage.
+    try { window.localStorage.removeItem("zenom:lastEmergencyLocation"); } catch { /* storage unavailable */ }
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -999,18 +1026,33 @@ export default function App() {
     }
   }
 
-  async function captureLastKnownLocation(eventId) {
-    try {
-      const raw = window.localStorage.getItem("zenom:lastEmergencyLocation");
-      if (!raw) return false;
-      const saved = JSON.parse(raw);
-      const capturedAt = Date.parse(saved.capturedAt);
-      if (!Number.isFinite(capturedAt) || Date.now() - capturedAt > 15 * 60 * 1000) return false;
-      await updateEmergencyLocation({ eventId, status: "available", latitude: saved.latitude, longitude: saved.longitude, accuracyMeters: saved.accuracyMeters, capturedAt: saved.capturedAt, stale: true });
-      return true;
-    } catch {
-      return false;
-    }
+  function resetEmergencyLocationState() {
+    emergencyPreviewRef.current = null;
+    lastEmergencyFixRef.current = null;
+    setEmergencyPreview(null);
+    setEmergencyLocation(null);
+    setEmergencyAlert(null);
+  }
+
+  function locateForEmergency() {
+    if (!security?.locationConsent) return Promise.resolve({ failure: LOCATION_FAILURE.consentOff });
+    return requestBrowserLocation({ geolocation: navigator.geolocation, permissions: navigator.permissions });
+  }
+
+  function openEmergencyConfirm() {
+    setShowEmergencyConfirm(true);
+    setEmergencyPreview({ status: "locating" });
+    const pending = locateForEmergency().catch(() => ({ failure: LOCATION_FAILURE.error }));
+    emergencyPreviewRef.current = pending;
+    void pending.then((result) => {
+      if (emergencyPreviewRef.current === pending) setEmergencyPreview({ status: "ready", result });
+    });
+  }
+
+  function cancelEmergencyConfirm() {
+    emergencyPreviewRef.current = null;
+    setEmergencyPreview(null);
+    setShowEmergencyConfirm(false);
   }
 
   async function handleRevokeContact(contactId) {
@@ -1038,36 +1080,29 @@ export default function App() {
     }
   }
 
-  async function captureEmergencyLocation(eventId) {
-    if (!security?.locationConsent) {
-      await updateEmergencyLocation({ eventId, status: "permission_denied" }).catch(() => undefined);
-      return;
+  async function captureEmergencyLocation(eventId, { preview = null, recipientCount = null } = {}) {
+    setEmergencyLocation({ state: "locating", message: "Attaching your location to the emergency event…" });
+    let result = await (preview || locateForEmergency()).catch(() => ({ failure: LOCATION_FAILURE.error }));
+    if (result.fix && !isFreshFix(result.fix)) result = { failure: LOCATION_FAILURE.timedOut };
+    const last = lastEmergencyFixRef.current;
+    if (!result.fix && [LOCATION_FAILURE.timedOut, LOCATION_FAILURE.unavailable, LOCATION_FAILURE.error].includes(result.failure) && last && isFreshFix(last)) {
+      result = { fix: { ...last, stale: true } };
     }
-    if (!navigator.geolocation) {
-      await updateEmergencyLocation({ eventId, status: "unavailable" }).catch(() => undefined);
-      return;
+    let outcome;
+    if (!result.fix) {
+      await updateEmergencyLocation({ eventId, status: locationFailureServerStatus(result.failure) }).catch(() => undefined);
+      outcome = describeLocationOutcome({ failure: result.failure });
+    } else {
+      const { fix } = result;
+      try {
+        const response = await updateEmergencyLocation({ eventId, status: "available", latitude: fix.latitude, longitude: fix.longitude, accuracyMeters: fix.accuracyMeters, capturedAt: fix.capturedAt, stale: fix.stale });
+        outcome = describeLocationOutcome({ serverStatus: response?.status, fix, recipientCount });
+        if (!fix.stale && response?.status === "available") lastEmergencyFixRef.current = fix;
+      } catch {
+        outcome = describeLocationOutcome({ serverStatus: "", fix, recipientCount });
+      }
     }
-    await new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-            const capturedAt = new Date().toISOString();
-            window.localStorage.setItem("zenom:lastEmergencyLocation", JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMeters: position.coords.accuracy, capturedAt }));
-            updateEmergencyLocation({
-              eventId,
-              status: "available",
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              accuracyMeters: position.coords.accuracy,
-              capturedAt,
-              stale: false,
-            }).catch(() => undefined).finally(resolve);
-          },
-           () => {
-           captureLastKnownLocation(eventId).then((used) => used || updateEmergencyLocation({ eventId, status: "unavailable" })).catch(() => undefined).finally(resolve);
-        },
-        { enableHighAccuracy: false, maximumAge: 0, timeout: 10_000 },
-      );
-    });
+    setEmergencyLocation(outcome);
   }
 
   async function handleEmergencyConfirm() {
@@ -1075,6 +1110,11 @@ export default function App() {
     emergencyInFlightRef.current = true;
     setSecurityBusy(true);
     setShowEmergencyConfirm(false);
+    const locationPreview = emergencyPreviewRef.current;
+    emergencyPreviewRef.current = null;
+    setEmergencyPreview(null);
+    setEmergencyLocation(null);
+    setEmergencyAlert(null);
     // Keep the current app-unlock header until the emergency request reaches
     // the backend. The recovery screen below blocks ordinary workspace use
     // while the request is in flight; the token is cleared immediately after
@@ -1094,9 +1134,18 @@ export default function App() {
         message: "Emergency lockdown is active, but recovery status could not be confirmed. The app remains locked; try recovery delivery again later.",
         retryable: true,
       });
-      if (result?.eventId) void captureEmergencyLocation(result.eventId);
+      const recipientCount = typeof result?.notifiedRecipientCount === "number" ? result.notifiedRecipientCount : null;
+      if (result?.eventId) {
+        setEmergencyAlert(describeEmergencyAlert(recipientCount));
+        void captureEmergencyLocation(result.eventId, { preview: locationPreview, recipientCount });
+      } else {
+        setEmergencyAlert({ state: "failed", message: "The server did not return an emergency event, so no Trusted Circle alert was created." });
+        setEmergencyLocation({ state: "not_attached", message: "No location was shared because the emergency event was not recorded." });
+      }
     } catch (error) {
       enterLocalLock();
+      setEmergencyAlert({ state: "failed", message: "The emergency event was not confirmed by the server, so no Trusted Circle alert was created." });
+      setEmergencyLocation({ state: "not_attached", message: "No location was shared because the emergency event was not recorded." });
       setEmergencyRecovery({
         status: "delivery_failed",
         message: error.message || "The emergency event could not be confirmed. The app remains locally locked; use the normal app PIN after the lockout period or try again.",
@@ -1116,6 +1165,8 @@ export default function App() {
       if (result?.status === "success") {
         setUnlocked(true);
         setEmergencyRecovery(null);
+        setEmergencyLocation(null);
+        setEmergencyAlert(null);
         return true;
       }
       if (result?.eventId) {
@@ -1145,6 +1196,8 @@ export default function App() {
       const result = await redeemEmergencyRecoveryCode(code);
       if (result?.status === "success") {
         setEmergencyRecovery(null);
+        setEmergencyLocation(null);
+        setEmergencyAlert(null);
         setUnlocked(true);
         void refreshSecurity();
         return result;
@@ -1340,7 +1393,7 @@ export default function App() {
   }
 
   if (session && securitySetupComplete && emergencyRecovery) {
-    return <EmergencyRecoveryScreen recovery={emergencyRecovery} busy={securityBusy} error={lockError} onSubmitCode={handleRecoveryCode} onRetry={handleRecoveryRetry} />;
+    return <EmergencyRecoveryScreen recovery={emergencyRecovery} alert={emergencyAlert} location={emergencyLocation} busy={securityBusy} error={lockError} onSubmitCode={handleRecoveryCode} onRetry={handleRecoveryRetry} />;
   }
 
   if (session && securitySetupComplete && !unlocked) {
@@ -1354,11 +1407,11 @@ export default function App() {
   return (
     <div className={`app-shell ${discreetMode ? "discreet" : ""}`}>
        <NotificationUnreadSync canOperate={canOperate} accountKey={`${session?.user?.id || ""}:${session?.access_token || ""}`} onUnreadCountChange={setUnreadNotificationCount} />
-       <Navigation activeView={activeView} onNavigate={navigate} onEmergency={() => setShowEmergencyConfirm(true)} isAdmin={isAdmin} workspace={workspace} unreadCount={unreadNotificationCount} />
+       <Navigation activeView={activeView} onNavigate={navigate} onEmergency={openEmergencyConfirm} isAdmin={isAdmin} workspace={workspace} unreadCount={unreadNotificationCount} />
       <div className="main-area">
         <header className="topbar">
           <div className="breadcrumbs"><span className="breadcrumb-root">Workspace</span><span className="crumb-sep">/</span><span id="currentSection">{activeViewLabel}</span></div>
-          <div className="topbar-actions"><span className="prototype-label"><span /> AUTHENTICATED WORKSPACE</span><button className="quiet-button discreet-toggle" type="button" onClick={() => setDiscreetMode((value) => !value)}><Icon name="eye" size={15} /><span>{discreetMode ? "Discreet on" : "Discreet mode"}</span></button><button className="exit-button" type="button" onClick={() => setQuickExit(true)}><Icon name="external" size={15} /><span>Quick exit</span></button><AuthPanel session={session} loading={sessionLoading} onSession={handleSession} onNotice={setNotice} /></div>
+          <div className="topbar-actions"><span className="prototype-label"><span /> AUTHENTICATED WORKSPACE</span><a className="button secondary download-app-button" href={APK_DOWNLOAD_URL || undefined} aria-disabled={!APK_DOWNLOAD_URL} title={APK_DOWNLOAD_URL ? "Download the Zenom Android app" : "Android APK hosting is not configured yet"} onClick={(event) => { if (!APK_DOWNLOAD_URL) event.preventDefault(); }}><Icon name="download" size={15} /><span>Download App</span></a><button className="quiet-button discreet-toggle" type="button" onClick={() => setDiscreetMode((value) => !value)}><Icon name="eye" size={15} /><span>{discreetMode ? "Discreet on" : "Discreet mode"}</span></button><button className="exit-button" type="button" onClick={() => setQuickExit(true)}><Icon name="external" size={15} /><span>Quick exit</span></button><AuthPanel session={session} loading={sessionLoading} onSession={handleSession} onNotice={setNotice} /></div>
         </header>
         <main className="page-content">
         <StatusNotice notice={notice} />
@@ -1376,7 +1429,7 @@ export default function App() {
         </main>
          <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>
        </div>
-       {showEmergencyConfirm ? <EmergencyConfirmation busy={securityBusy} trustedContactCount={security?.trustedContactCount || 0} onCancel={() => setShowEmergencyConfirm(false)} onConfirm={handleEmergencyConfirm} /> : null}
+       {showEmergencyConfirm ? <EmergencyConfirmation busy={securityBusy} trustedContactCount={security?.trustedContactCount || 0} locationPreview={emergencyPreview} onCancel={cancelEmergencyConfirm} onConfirm={handleEmergencyConfirm} /> : null}
      </div>
   );
 }

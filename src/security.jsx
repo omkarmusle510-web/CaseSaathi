@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { acceptTrustedInvitation, getProfile, updateProfilePhone } from "./lib/api.js";
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { getInvitationTokenFromLocation, scrubInvitationUrl, TrustedContactChannelSummary } from "./notifications.jsx";
+import { EmergencyOutcomeStatus } from "./emergencyLocationViews.jsx";
 
 function SecurityField({ label, children, hint }) {
   return (
@@ -83,7 +84,7 @@ export function AppLockScreen({ onUnlock, busy, error }) {
   );
 }
 
-export function EmergencyRecoveryScreen({ recovery, busy, error, onSubmitCode, onRetry }) {
+export function EmergencyRecoveryScreen({ recovery, alert = null, location = null, busy, error, onSubmitCode, onRetry }) {
   const [code, setCode] = useState("");
   const status = recovery?.status || "delivery_failed";
   const canEnterCode = ["code_sent", "invalid"].includes(status);
@@ -105,6 +106,7 @@ export function EmergencyRecoveryScreen({ recovery, busy, error, onSubmitCode, o
           <h1>App remains locked.</h1>
           <p className="lede">Lockdown protects the current app session. It does not contact emergency services or grant a Trusted Circle contact access to your records.</p>
           <div className={`notice ${status === "code_sent" ? "info" : status === "success" ? "success" : "warning"}`} role="status">{message}</div>
+          <EmergencyOutcomeStatus alert={alert} location={location} />
           {recovery?.errorCode ? <p className="microcopy">Recovery status: {recovery.errorCode}</p> : null}
           {canEnterCode ? (
             <form onSubmit={submit}>

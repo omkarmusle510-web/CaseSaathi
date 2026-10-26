@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { googleMapsUrl } from "./lib/emergencyLocation.js";
+import { MapsLink } from "./emergencyLocationViews.jsx";
 
 function apiCall(name, args) {
   return import("./lib/api.js").then((api) => api[name](...(args === undefined ? [] : [args])));
@@ -423,7 +425,7 @@ export function InboxView({
                 <div className="notification-card-heading"><div><span className="notification-type">{notification.type}</span><h3>{notification.title}</h3></div><time>{formatDate(notification.createdAt)}</time></div>
                 {notification.body ? <p className="notification-body">{notification.body}</p> : null}
                  <div className="notification-meta">{notification.referenceCode ? <span>Reference {notification.referenceCode}</span> : null}<span>{notification.triggerType === "manual_emergency" ? "Manual emergency" : "PIN lockout"}</span><span>{notification.readAt ? "Read" : "Unread"}</span>{notification.acknowledgedAt ? <span>Acknowledged</span> : null}</div>
-                 <div className="notification-location-detail"><strong>Location: {notification.locationStatus === "available" ? "Available" : notification.locationStatus === "permission_denied" ? "Permission unavailable" : "Unavailable"}</strong>{notification.locationStatus === "available" ? <span>{notification.latitude?.toFixed(5)}, {notification.longitude?.toFixed(5)}{notification.accuracyMeters != null ? ` · accuracy ${Math.round(notification.accuracyMeters)} m` : ""}{notification.locationCapturedAt ? ` · captured ${formatDate(notification.locationCapturedAt)}` : ""}{notification.locationStale ? " · stale snapshot" : ""}</span> : <span>No usable event-specific location was captured.</span>}</div>
+                 <div className="notification-location-detail"><strong>Location: {notification.locationStatus === "available" ? "Available" : notification.locationStatus === "permission_denied" ? "Permission unavailable" : "Unavailable"}</strong>{notification.locationStatus === "available" ? <span>{notification.latitude?.toFixed(5)}, {notification.longitude?.toFixed(5)}{notification.accuracyMeters != null ? ` · accuracy ${Math.round(notification.accuracyMeters)} m` : ""}{notification.locationCapturedAt ? ` · captured ${formatDate(notification.locationCapturedAt)}` : ""}{notification.locationStale ? " · stale snapshot" : ""}</span> : <span>No usable event-specific location was captured.</span>}{notification.locationStatus === "available" ? <MapsLink url={googleMapsUrl(notification.latitude, notification.longitude)} /> : null}</div>
               </div>
               <div className="notification-actions">
                 <button className="button quiet small" type="button" onClick={() => void changeNotification(notification, { read: !notification.readAt })}>{notification.readAt ? "Mark unread" : "Mark read"}</button>

@@ -110,6 +110,7 @@ h3 { margin-bottom: 0; font-size: 13px; font-weight: 650; }
 .button.quiet:hover, .button.tertiary:hover { background: var(--accent-soft); }
 .button.danger { border-color: #ead0cc; background: var(--red-soft); color: var(--red); }
 .button.small { min-height: 32px; padding: 6px 10px; font-size: 11px; }
+.download-app-button[aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
 
 .grid { display: grid; gap: 18px; }
 .two-col { grid-template-columns: minmax(0, 1.45fr) minmax(280px, .8fr); }
@@ -558,7 +559,8 @@ tr:last-child td { border-bottom: 0; }
   .mobile-topbar .icon-button { width: 33px; height: 33px; padding: 0; border-color: var(--line); background: #fff; }
   .mobile-topbar > div { display: flex; gap: 7px; }
   .topbar { position: static; height: 48px; padding: 0 19px; background: var(--page); border: 0; }
-  .topbar-actions { gap: 5px; }
+   .topbar-actions { gap: 5px; }
+   .download-app-button { min-height: 32px; padding: 6px 8px; font-size: 11px; }
   .discreet-toggle, .auth-form, .auth-unavailable, .auth-loading { display: none; }
   .exit-button { min-height: 32px; padding: 6px 8px; font-size: 11px; }
   .breadcrumbs { gap: 7px; font-size: 11px; }

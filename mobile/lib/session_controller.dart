@@ -80,6 +80,14 @@ class ZenomController extends ChangeNotifier {
 
   @visibleForTesting
   set debugSession(Session? value) => _session = value;
+
+  /// Mirrors the production auth subscription so tests can drive real
+  /// [AuthState] transitions without a live Supabase backend.
+  @visibleForTesting
+  void debugHandleAuthState(AuthState state) {
+    _setSession(state.session, event: state.event);
+  }
+
   bool get canOperate =>
       configured &&
       _session != null &&
@@ -101,16 +109,26 @@ class ZenomController extends ChangeNotifier {
       return;
     }
     _authSubscription =
-        repository.client.auth.onAuthStateChange.listen((state) {
-      _setSession(state.session);
-    });
+        repository.client.auth.onAuthStateChange.listen(debugHandleAuthState);
     await notifications.initialize();
     // Supabase Flutter restores a persisted session during client initialization;
     // currentSession is the restored value and avoids inventing a local session.
     _setSession(repository.client.auth.currentSession, load: true);
   }
 
-  void _setSession(Session? next, {bool load = true}) {
+  void _setSession(Session? next, {bool load = true, AuthChangeEvent? event}) {
+    // A routine access-token refresh is not a new sign-in. The upload request
+    // itself triggers a refresh through getSession() whenever the JWT is near
+    // expiry, so treating TOKEN_REFRESHED like a session change used to clear
+    // the unlocked workspace and the app-unlock token mid-upload and bounce
+    // the user from Evidence Vault back to the lock screen. Only a genuine
+    // sign-in, sign-out, or initial restore may reset the workspace.
+    if (next != null && event == AuthChangeEvent.tokenRefreshed) {
+      _session = next;
+      sessionLoading = false;
+      notifyListeners();
+      return;
+    }
     final changed = _session?.accessToken != next?.accessToken ||
         _session?.user.id != next?.user.id;
     _session = next;
@@ -832,6 +850,7 @@ class ZenomController extends ChangeNotifier {
     String? incidentId,
     required bool externalProcessingConsent,
   }) async {
+    if (busy) return false;
     if (effectiveCaseId.isEmpty) {
       setNotice('Create or select a case before adding evidence.',
           NoticeType.warning);
