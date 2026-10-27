@@ -144,6 +144,45 @@ abstract class EmergencyLocator {
   Future<LocationLookup> locate();
 }
 
+enum LocationPermissionOutcome { granted, denied, blocked, unavailable }
+
+/// Reads and requests the device-level location permission. The account-level
+/// consent flag is shared with the website, so it cannot stand in for this.
+abstract class LocationPermissionGateway {
+  Future<LocationPermissionOutcome> current();
+
+  Future<LocationPermissionOutcome> request();
+}
+
+class GeolocatorLocationPermissionGateway implements LocationPermissionGateway {
+  const GeolocatorLocationPermissionGateway();
+
+  @override
+  Future<LocationPermissionOutcome> current() =>
+      _read(Geolocator.checkPermission);
+
+  @override
+  Future<LocationPermissionOutcome> request() =>
+      _read(Geolocator.requestPermission);
+
+  Future<LocationPermissionOutcome> _read(
+      Future<LocationPermission> Function() read) async {
+    try {
+      return switch (await read()) {
+        LocationPermission.always ||
+        LocationPermission.whileInUse =>
+          LocationPermissionOutcome.granted,
+        LocationPermission.denied => LocationPermissionOutcome.denied,
+        LocationPermission.deniedForever => LocationPermissionOutcome.blocked,
+        LocationPermission.unableToDetermine =>
+          LocationPermissionOutcome.unavailable,
+      };
+    } catch (_) {
+      return LocationPermissionOutcome.unavailable;
+    }
+  }
+}
+
 /// One-shot lookup. Never requests permission; consent and the OS permission
 /// are granted earlier from Settings.
 class GeolocatorEmergencyLocator implements EmergencyLocator {

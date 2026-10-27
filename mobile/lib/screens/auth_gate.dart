@@ -46,11 +46,16 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       animation: controller,
       builder: (context, _) {
         final screen = _screen();
-        if (!_obscured || screen is! AppShell) return screen;
-        return Stack(children: <Widget>[
-          screen,
-          const Positioned.fill(child: PrivacyCover()),
-        ]);
+        // The screen keeps slot 0 in every frame so obscuring the workspace
+        // never unmounts the shell and discards in-progress work.
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            screen,
+            if (_obscured && screen is AppShell)
+              const Positioned.fill(child: PrivacyCover()),
+          ],
+        );
       },
     );
   }

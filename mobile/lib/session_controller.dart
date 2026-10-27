@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
-import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_lock_policy.dart';
@@ -31,9 +30,12 @@ class ZenomController extends ChangeNotifier {
     AppLockPolicy? lockPolicy,
     ComplaintDraftStore? draftStore,
     EmergencyLocator? locator,
+    LocationPermissionGateway? locationPermissions,
   })  : lockPolicy = lockPolicy ?? AppLockPolicy(),
         draftStore = draftStore ?? ComplaintDraftStore(),
         locator = locator ?? const GeolocatorEmergencyLocator(),
+        locationPermissions =
+            locationPermissions ?? const GeolocatorLocationPermissionGateway(),
         notifications = NotificationController(
           api: repository,
           pushClient: pushClient ??
@@ -53,6 +55,7 @@ class ZenomController extends ChangeNotifier {
   final AppLockPolicy lockPolicy;
   final ComplaintDraftStore draftStore;
   final EmergencyLocator locator;
+  final LocationPermissionGateway locationPermissions;
 
   Session? _session;
   StreamSubscription<AuthState>? _authSubscription;
@@ -75,6 +78,7 @@ class ZenomController extends ChangeNotifier {
   RecoveryStatus? emergencyRecovery;
   EmergencyLocationOutcome? emergencyLocation;
   LocationFix? _lastEmergencyFix;
+  bool _locationPromptShown = false;
 
   Session? get session => _session;
 
@@ -155,6 +159,7 @@ class ZenomController extends ChangeNotifier {
       emergencyRecovery = null;
       emergencyLocation = null;
       _lastEmergencyFix = null;
+      _locationPromptShown = false;
       notifyListeners();
       return;
     }
@@ -169,6 +174,7 @@ class ZenomController extends ChangeNotifier {
     emergencyRecovery = null;
     emergencyLocation = null;
     _lastEmergencyFix = null;
+    _locationPromptShown = false;
     repository.clearAppUnlockToken();
     notifications.onSessionStarted();
     notifyListeners();
@@ -411,6 +417,7 @@ class ZenomController extends ChangeNotifier {
         unlocked = true;
         await notifications.onUnlock();
         await refreshAll();
+        unawaited(_promptForLocationPermission());
         return true;
       }
       if (result.eventId != null) {
@@ -654,15 +661,59 @@ class ZenomController extends ChangeNotifier {
 
   Future<bool> _requestLocationPermissionForConsent(bool enabled) async {
     if (!enabled) return false;
+    var outcome = await locationPermissions.current();
+    if (outcome == LocationPermissionOutcome.denied) {
+      outcome = await runExternalInteraction(locationPermissions.request);
+    }
+    return outcome == LocationPermissionOutcome.granted;
+  }
+
+  /// Asks for the device location permission once per signed-in app session.
+  /// Sign-in never depends on the answer: a decline only warns, and the
+  /// account-level consent flag is never switched off here.
+  Future<void> _promptForLocationPermission() async {
+    final status = securityStatus;
+    if (_locationPromptShown ||
+        !configured ||
+        _session == null ||
+        !unlocked ||
+        status == null ||
+        status.recipientOnly ||
+        !status.setupComplete) {
+      return;
+    }
+    _locationPromptShown = true;
+    final existing = await locationPermissions.current();
+    if (existing == LocationPermissionOutcome.granted ||
+        existing == LocationPermissionOutcome.unavailable) {
+      return;
+    }
+    if (existing == LocationPermissionOutcome.blocked) {
+      setNotice(
+          'Location permission is blocked for Zenom in your device settings. Until you allow it there, no location can be attached to an emergency alert.',
+          NoticeType.warning);
+      return;
+    }
+    final granted = await runExternalInteraction(locationPermissions.request) ==
+        LocationPermissionOutcome.granted;
+    if (!granted) {
+      setNotice(
+          'Location permission was not granted, so no location can be attached to an emergency alert. You can allow it anytime from Settings → Security.',
+          NoticeType.warning);
+      return;
+    }
+    if (status.locationConsent) {
+      notifyListeners();
+      return;
+    }
     try {
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await runExternalInteraction(Geolocator.requestPermission);
-      }
-      return permission == LocationPermission.always ||
-          permission == LocationPermission.whileInUse;
+      securityStatus = await repository.setLocationConsent(true);
+      setNotice('Emergency location sharing is now enabled on this device.',
+          NoticeType.success);
     } catch (_) {
-      return false;
+      setNotice(
+          'Location permission was granted, but emergency location consent could not be saved. Enable it from Settings → Security.',
+          NoticeType.warning);
     }
   }
 

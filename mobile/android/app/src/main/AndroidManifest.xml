@@ -35,4 +35,13 @@
             android:name="flutterEmbedding"
             android:value="2" />
     </application>
+
+    <!-- Android 11+ package visibility: url_launcher cannot resolve the
+         Google Maps emergency link or the Drive authorization URL without it. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 </manifest>

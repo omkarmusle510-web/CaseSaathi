@@ -7,8 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:zenom_mobile/models.dart';
+import 'package:zenom_mobile/notification_models.dart';
 import 'package:zenom_mobile/repository.dart';
 import 'package:zenom_mobile/screens/app_shell.dart';
+import 'package:zenom_mobile/screens/auth_gate.dart';
 import 'package:zenom_mobile/screens/evidence_vault_screen.dart';
 import 'package:zenom_mobile/session_controller.dart';
 import 'package:zenom_mobile/widgets.dart';
@@ -84,6 +86,18 @@ class _FakeRepository extends ZenomRepository {
   @override
   Future<StorageStatus> getStorageStatus() async =>
       StorageStatus.fromJson(<String, dynamic>{});
+
+  @override
+  Future<NotificationPage> listNotifications({
+    int limit = 20,
+    NotificationCursor? cursor,
+  }) async =>
+      const NotificationPage(
+          notifications: <NotificationRecord>[], unreadCount: 0);
+
+  @override
+  Future<NotificationPreferencesState> getNotificationPreferences() async =>
+      NotificationPreferencesState.fromJson(<String, dynamic>{});
 }
 
 SecurityStatus _securityStatus() => SecurityStatus.fromJson(<String, dynamic>{
@@ -150,6 +164,7 @@ class _FakeFilePicker extends FilePicker {
     configured: true,
   )
     ..debugSession = _session('access-token-a')
+    ..sessionLoading = false
     ..securityStatus = _securityStatus()
     ..unlocked = true
     ..workspace = _workspace()
@@ -485,6 +500,51 @@ void main() {
       expect(controller.notice?.type, NoticeType.success);
       expect(find.byIcon(Icons.insert_drive_file_outlined), findsNothing);
       expect(controller.busy, isFalse);
+    });
+  });
+
+  group('app lifecycle obscuring', () {
+    int shellSectionIndex(WidgetTester tester) => tester
+        .widgetList<IndexedStack>(find.byType(IndexedStack))
+        .firstWhere(
+            (stack) => stack.children.length == AppSection.values.length)
+        .index!;
+
+    testWidgets('the workspace shell survives an obscure and resume cycle',
+        (WidgetTester tester) async {
+      final session = _unlockedController();
+      await tester.pumpWidget(
+          MaterialApp(home: AuthGate(controller: session.controller)));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester.tap(find.text('Evidence'));
+      await tester.pump(const Duration(milliseconds: 400));
+      final evidenceIndex = AppSection.values.indexOf(AppSection.evidence);
+      expect(shellSectionIndex(tester), evidenceIndex);
+      final shellState = tester.state<State>(find.byType(AppShell));
+      final vaultState = tester.state<State>(find.byType(EvidenceVaultScreen));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(find.byType(PrivacyCover), findsOneWidget,
+          reason: 'leaving the app still covers the workspace');
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+
+      expect(find.byType(PrivacyCover), findsNothing);
+      expect(identical(tester.state<State>(find.byType(AppShell)), shellState),
+          isTrue,
+          reason: 'the shell must keep its state so returning from a system '
+              'picker does not reset navigation');
+      expect(
+          identical(
+              tester.state<State>(find.byType(EvidenceVaultScreen)),
+              vaultState),
+          isTrue,
+          reason: 'the vault must keep its state so a picked file survives');
+      expect(shellSectionIndex(tester), evidenceIndex,
+          reason: 'the user stays on the section they were using');
     });
   });
 }
