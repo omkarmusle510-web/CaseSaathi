@@ -522,7 +522,18 @@ class ZenomRepository implements NotificationApi {
     return <String, dynamic>{};
   }
 
+  int? _errorStatus(Object error) {
+    try {
+      final status = (error as dynamic).status;
+      if (status is int) return status;
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
   String _functionError(Object error, String fallback) {
+    final status = _errorStatus(error);
     dynamic details;
     try {
       details = (error as dynamic).details;
@@ -532,6 +543,14 @@ class ZenomRepository implements NotificationApi {
     if (details is Map) {
       final message = stringValue(details['error']);
       if (message.isNotEmpty) return message;
+      // The Edge Functions platform layer (JWT verification, relay) rejects
+      // with {code, message} before the function body runs, so `message` is
+      // the only readable field. Without it the app shows a raw exception
+      // dump and the real reason is lost.
+      final platformMessage = stringValue(details['message']);
+      if (platformMessage.isNotEmpty) {
+        return status == null ? platformMessage : '$platformMessage (HTTP $status)';
+      }
     }
     if (details is String) {
       final payload = _decodeResponse(details);
