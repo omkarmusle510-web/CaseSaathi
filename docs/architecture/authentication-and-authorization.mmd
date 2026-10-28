@@ -1,0 +1,13 @@
+flowchart TD
+  Client[Web or Flutter client] --> Session[Supabase Auth session]
+  Session --> Function[Authenticated Edge Function]
+  Function --> User[Verify bearer identity]
+  User --> Unlock{App unlock token valid?}
+  Unlock -->|No| Deny[Reject private operation]
+  Unlock -->|Yes| Scope[Apply operation-specific scope]
+  Scope --> Owner[Owner case/evidence access]
+  Scope --> Recipient[Accepted Trusted Circle recipient inbox]
+  Scope --> Admin[Administrator-only Drive controls]
+  Function --> RLS[(PostgreSQL RLS and ownership policies)]
+  Function --> Storage[Server-controlled storage route]
+  Lock[Lock or expiry] --> Revoke[Revoke short-lived unlock state]

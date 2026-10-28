@@ -1,0 +1,14 @@
+flowchart TD
+  Local[Local checkout] --> Install[npm install]
+  Install --> Dev[npm run dev]
+  Local --> Build[npm run build]
+  Build --> Vercel[Vercel web deployment]
+  Local --> SupabaseCLI[Authorized Supabase CLI]
+  SupabaseCLI --> Migrations[Apply ordered migrations]
+  SupabaseCLI --> Functions[Deploy Edge Functions]
+  Local --> Flutter[Flutter toolchain]
+  Flutter --> APK[Build signed Android release APK]
+  APK --> Release[Operator publishes GitHub Release asset]
+  Release -. configure verified URL only .-> WebEnv[VITE_ZENOM_APK_URL]
+  Note[This repository contains no verified release asset or CI workflow]:::note
+  classDef note fill:#fff3cd,stroke:#b58105,color:#5c4500

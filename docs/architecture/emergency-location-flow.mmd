@@ -1,0 +1,18 @@
+flowchart TD
+  Start[User triggers emergency or lockout event] --> Consent{Location consent enabled?}
+  Consent -->|No| EventNoLocation[Record event without coordinates]
+  Consent -->|Yes| Permission[Request device/browser permission]
+  Permission --> Capture[One-shot high-accuracy location lookup]
+  Capture --> Outcome{Fix available within timeout?}
+  Outcome -->|No| EventUnavailable[Record unavailable or permission-denied status]
+  Outcome -->|Yes| Update[Send fix to authenticated security function]
+  Update --> Confirm{Server confirms attachment?}
+  Confirm -->|No| EventNotAttached[Keep event without confirmed coordinates]
+  Confirm -->|Yes| Snapshot[Store recent coordinates and Maps link]
+  EventNoLocation --> Trigger[Create durable emergency event]
+  EventUnavailable --> Trigger
+  EventNotAttached --> Trigger
+  Snapshot --> Trigger
+  Trigger --> Inbox[(In-app notification rows)]
+  Inbox --> Recipient[Linked Trusted Circle account]
+  Inbox -. no SMS, push, WhatsApp, or emergency-service claim .-> Limitation[Recipient must sign in and review]

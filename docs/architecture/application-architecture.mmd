@@ -1,0 +1,26 @@
+flowchart LR
+  subgraph Clients
+    WebUI[React UI: src/App.jsx]
+    WebAPI[Browser API adapter: src/lib/api.js]
+    FlutterUI[Flutter screens and controller]
+    FlutterRepo[Flutter repository]
+    WebUI --> WebAPI
+    FlutterUI --> FlutterRepo
+  end
+  subgraph Supabase
+    Auth[Auth + session]
+    Functions[Edge Functions]
+    Shared[Shared auth, storage, security, research modules]
+    DB[(PostgreSQL)]
+    Bucket[(Private evidence bucket)]
+    Auth --> Functions
+    Functions --> Shared
+    Functions --> DB
+    Functions --> Bucket
+  end
+  WebAPI --> Auth
+  WebAPI --> Functions
+  FlutterRepo --> Auth
+  FlutterRepo --> Functions
+  Shared -. optional provider .-> Drive[Google Drive]
+  Shared -. optional research .-> Research[Tavily / model providers]

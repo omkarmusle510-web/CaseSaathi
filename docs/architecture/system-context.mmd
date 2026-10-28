@@ -1,0 +1,15 @@
+flowchart LR
+  User[End user] --> Web[React/Vite web client]
+  User --> Mobile[Flutter mobile client]
+  Web --> Auth[Supabase Auth]
+  Mobile --> Auth
+  Web --> Functions[Supabase Edge Functions]
+  Mobile --> Functions
+  Auth --> Functions
+  Functions --> DB[(PostgreSQL + RLS)]
+  Functions --> Storage[(Private zenom-evidence Storage)]
+  Functions -. optional + explicit consent .-> Drive[Google Drive provider]
+  Functions -. redacted question-specific research .-> External[Research providers]
+  Functions --> Inbox[(Trusted Circle in-app inbox)]
+  Inbox --> Recipient[Linked recipient account]
+  Device[Browser/device one-shot location] --> Web

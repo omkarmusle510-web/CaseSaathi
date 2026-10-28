@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "114306b1-ccea-48d5-8147-75f5595ee28a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Zenom\\.archify\\architecture-zenom-system-20261028-0739\\candidate.json",
+  "output": "C:\\Zenom\\.archify\\architecture-zenom-system-20261028-0739\\zenom-system.html",
+  "specification": {
+    "sha256": "69f890992bd34d9998670b1d24d8c7bae71a5efb50c14e921e40865c1ff3e28c",
+    "bytes": 8544
+  },
+  "artifact": {
+    "sha256": "5ba3297e76bff5b45e7e762c703af84a808324dbf63db9efd87286a710789e24",
+    "bytes": 775027
+  }
+}

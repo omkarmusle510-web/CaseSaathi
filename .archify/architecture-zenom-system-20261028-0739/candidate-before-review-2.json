@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Zenom System Architecture",
+    "subtitle": "Evidence-first case workspace with Supabase-controlled storage, research, and Trusted Circle flows",
+    "output": ".archify/architecture-zenom-system-20261028-0739/zenom-system.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/omkarmusle510-web/Zenom.git",
+      "revision": "7bbb4395a330863b1410064f190e9b45810427ed",
+      "link_mode": "web"
+    }
+  },
+  "components": [
+    {
+      "id": "person",
+      "type": "external",
+      "label": "Zenom user",
+      "sublabel": "Case owner / trusted recipient",
+      "pos": [40, 300],
+      "size": [150, 68],
+      "sources": [
+        { "path": "src/App.jsx", "line": 1, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "React web client",
+      "sublabel": "Vite · App.jsx · API adapter",
+      "pos": [300, 300],
+      "size": [170, 72],
+      "sources": [
+        { "path": "src/App.jsx", "line": 1, "end_line": 35 },
+        { "path": "src/lib/api.js", "line": 1, "end_line": 45 }
+      ]
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Supabase Auth",
+      "sublabel": "Persistent browser session",
+      "tag": "Bearer identity",
+      "pos": [300, 120],
+      "size": [170, 68],
+      "sources": [
+        { "path": "src/lib/supabase.js", "line": 1, "end_line": 15 },
+        { "path": "supabase/functions/_shared/supabase.ts", "line": 12, "end_line": 36 }
+      ]
+    },
+    {
+      "id": "edge",
+      "type": "backend",
+      "label": "Supabase Edge Functions",
+      "sublabel": "Case, evidence, security, notifications, research",
+      "tag": "Authenticated + app-unlock checks",
+      "pos": [650, 300],
+      "size": [210, 78],
+      "sources": [
+        { "path": "src/lib/api.js", "line": 1, "end_line": 45 },
+        { "path": "supabase/functions/_shared/supabase.ts", "line": 12, "end_line": 36 },
+        { "path": "supabase/functions/evidence/index.ts", "line": 1, "end_line": 39 }
+      ]
+    },
+    {
+      "id": "database",
+      "type": "database",
+      "label": "Supabase PostgreSQL",
+      "sublabel": "Cases · incidents · timeline · evidence metadata",
+      "tag": "RLS + notification inbox",
+      "pos": [920, 180],
+      "size": [205, 76],
+      "sources": [
+        { "path": "supabase/functions/case-record/index.ts", "line": 20, "end_line": 31 },
+        { "path": "supabase/migrations/202610210012_notification_channels.sql", "line": 77, "end_line": 140 }
+      ]
+    },
+    {
+      "id": "private-storage",
+      "type": "cloud",
+      "label": "Private Zenom Storage",
+      "sublabel": "zenom-evidence bucket",
+      "tag": "Default destination",
+      "pos": [920, 420],
+      "size": [205, 72],
+      "sources": [
+        { "path": "supabase/functions/evidence/index.ts", "line": 19, "end_line": 39 },
+        { "path": "supabase/functions/_shared/supabase.ts", "line": 104, "end_line": 140 },
+        { "path": "supabase/functions/_shared/storage.ts", "line": 80, "end_line": 120 }
+      ]
+    },
+    {
+      "id": "drive",
+      "type": "external",
+      "label": "Google Drive",
+      "sublabel": "Pro or Plus account",
+      "tag": "Optional · consent required",
+      "pos": [1180, 420],
+      "size": [190, 72],
+      "sources": [
+        { "path": "supabase/functions/_shared/supabase.ts", "line": 104, "end_line": 140 },
+        { "path": "supabase/functions/_shared/storage.ts", "line": 100, "end_line": 120 }
+      ]
+    },
+    {
+      "id": "research",
+      "type": "external",
+      "label": "Research providers",
+      "sublabel": "Tavily · NVIDIA/Gemini embeddings · LLM",
+      "tag": "Question-specific / bounded",
+      "pos": [1180, 180],
+      "size": [190, 76],
+      "sources": [
+        { "path": "supabase/functions/legal-navigator/index.ts", "line": 1, "end_line": 20 },
+        { "path": "supabase/functions/legal-navigator/index.ts", "line": 54, "end_line": 86 },
+        { "path": "supabase/functions/_shared/legal-research.ts", "line": 1, "end_line": 16 }
+      ]
+    },
+    {
+      "id": "location",
+      "type": "external",
+      "label": "Device location",
+      "sublabel": "One-shot browser geolocation",
+      "tag": "Recent snapshot, not live tracking",
+      "pos": [40, 540],
+      "size": [190, 76],
+      "sources": [
+        { "path": "src/lib/emergencyLocation.js", "line": 1, "end_line": 50 }
+      ]
+    },
+    {
+      "id": "trusted",
+      "type": "external",
+      "label": "Trusted Circle accounts",
+      "sublabel": "In-app recipient inbox",
+      "tag": "No SMS / push / email delivery",
+      "pos": [1180, 600],
+      "size": [190, 76],
+      "sources": [
+        { "path": "supabase/functions/notifications/index.ts", "line": 1, "end_line": 42 },
+        { "path": "supabase/migrations/202610210012_notification_channels.sql", "line": 1, "end_line": 8 },
+        { "path": "supabase/migrations/202610210012_notification_channels.sql", "line": 90, "end_line": 140 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Browser session boundary",
+      "wraps": ["web", "auth"]
+    },
+    {
+      "kind": "region",
+      "label": "Supabase project",
+      "wraps": ["edge", "database", "private-storage"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-to-web",
+      "from": "person",
+      "to": "web",
+      "label": "use workspace",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-to-auth",
+      "from": "web",
+      "to": "auth",
+      "label": "sign in / refresh session",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDy": -12
+    },
+    {
+      "id": "web-to-edge",
+      "from": "web",
+      "to": "edge",
+      "label": "invoke HTTPS functions",
+      "variant": "emphasis"
+    },
+    {
+      "id": "location-to-web",
+      "from": "location",
+      "to": "web",
+      "label": "permissioned fix",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDx": -18
+    },
+    {
+      "id": "auth-to-edge",
+      "from": "auth",
+      "to": "edge",
+      "label": "Bearer token + app lock",
+      "variant": "security"
+    },
+    {
+      "id": "edge-to-db",
+      "from": "edge",
+      "to": "database",
+      "label": "read/write metadata",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [860, 145]
+    },
+    {
+      "id": "edge-to-private-storage",
+      "from": "edge",
+      "to": "private-storage",
+      "label": "hash, upload, verify",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 14
+    },
+    {
+      "id": "edge-to-drive",
+      "from": "edge",
+      "to": "drive",
+      "label": "optional external upload",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDy": 16
+    },
+    {
+      "id": "edge-to-research",
+      "from": "edge",
+      "to": "research",
+      "label": "redacted research / retrieval",
+      "variant": "dashed"
+    },
+    {
+      "id": "db-to-trusted",
+      "from": "database",
+      "to": "trusted",
+      "label": "durable in-app alert rows",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Evidence boundary",
+      "items": [
+        "Postgres stores canonical metadata and ownership state.",
+        "The private Supabase bucket is the default evidence destination.",
+        "Google Drive is disabled unless server policy, authorization, and explicit consent all permit it."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Emergency boundary",
+      "items": [
+        "Location is a permissioned one-shot browser fix.",
+        "Emergency events create durable in-app notification rows for linked Trusted Circle accounts.",
+        "The implementation does not claim live tracking, emergency-service contact, or external message delivery."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Research boundary",
+      "items": [
+        "Legal Navigator keeps approved-corpus retrieval separate from question-specific web research.",
+        "Queries are identifier-redacted before optional web search.",
+        "Generated claims must pass exact-source citation auditing."
+      ]
+    }
+  ]
+}

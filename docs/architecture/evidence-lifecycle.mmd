@@ -1,0 +1,14 @@
+flowchart TD
+  Select[User selects an evidence file] --> Request[Authenticated multipart request]
+  Request --> Validate[Edge Function validates case ownership, size, name, and MIME]
+  Validate --> Hash[Compute SHA-256 and create stable evidence ID]
+  Hash --> Policy{External routing enabled and consented?}
+  Policy -->|No| Private[Private Supabase Storage]
+  Policy -->|Yes| Drive[Approved Google Drive account]
+  Private --> Verify[Provider verification]
+  Drive --> Verify
+  Verify --> Metadata[(PostgreSQL evidence metadata + object reference)]
+  Metadata --> Status[Uploaded, duplicate, retry, reconciliation, or failure state]
+  Status --> Retrieve[Authenticated retrieval]
+  Status --> Delete[Verified deletion]
+  Hash -. future bounded phase .-> Derived[Optional derived artifact processing]
