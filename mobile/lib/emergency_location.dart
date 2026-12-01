@@ -71,7 +71,7 @@ String locationFailureReason(LocationFailure failure) => switch (failure) {
       LocationFailure.serviceDisabled =>
         'Location services (GPS) are turned off on this device.',
       LocationFailure.permissionDenied =>
-        'Location permission is not granted for Zenom.',
+        'Location permission is not granted for CaseSaathi.',
       LocationFailure.timedOut =>
         'Your location could not be found within ${emergencyLocationTimeout.inSeconds} seconds.',
       LocationFailure.error => 'Your location could not be determined.',
@@ -122,7 +122,7 @@ class EmergencyLocationOutcome {
             0 =>
               'The server confirmed your location was recorded with the emergency event, but no linked Trusted Circle account received an alert.$staleNote',
             _ =>
-              'The server confirmed your location was recorded with the emergency event. Linked Trusted Circle accounts see it as a Google Maps link in their in-app alert; Zenom cannot confirm it has been seen.$staleNote',
+              'The server confirmed your location was recorded with the emergency event. Linked Trusted Circle accounts see it as a Google Maps link in their in-app alert; CaseSaathi cannot confirm it has been seen.$staleNote',
           },
           fix: fix,
         );

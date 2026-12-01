@@ -77,7 +77,7 @@ class _AppShellState extends State<AppShell> {
       AppSection.dashboard => 'Dashboard',
       AppSection.evidence => 'Evidence Vault',
       AppSection.timeline => '02 — Incident Timeline',
-      AppSection.safepath => 'Zenom SafePath',
+      AppSection.safepath => 'CaseSaathi SafePath',
       AppSection.complaint => 'Complaint Builder',
       AppSection.notifications => 'Notifications',
       AppSection.trustedCircle => 'Trusted Circle',
@@ -300,7 +300,7 @@ class _AppShellState extends State<AppShell> {
               ),
               (
                 section: AppSection.safepath,
-                label: 'Zenom SafePath',
+                label: 'CaseSaathi SafePath',
                 icon: Icons.shield_outlined
               ),
               (
@@ -447,7 +447,7 @@ class QuickExitScreen extends StatelessWidget {
                               letterSpacing: -0.8)),
                   const SizedBox(height: 10),
                   const Text(
-                      'This screen is a neutral pause from the Zenom workspace. It does not clear browser history, downloads, or cached content.',
+                      'This screen is a neutral pause from the CaseSaathi workspace. It does not clear browser history, downloads, or cached content.',
                       style: TextStyle(
                           color: ZenomColors.muted,
                           fontSize: 13,
@@ -467,7 +467,7 @@ class QuickExitScreen extends StatelessWidget {
                         const SizedBox(height: 15),
                         ElevatedButton(
                             onPressed: onReturn,
-                            child: const Text('Return to Zenom')),
+                            child: const Text('Return to CaseSaathi')),
                       ],
                     ),
                   ),

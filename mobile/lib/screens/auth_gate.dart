@@ -255,7 +255,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 16),
                   const ZenomNotice(
                     message:
-                        'Private by default. Zenom assists; the user decides. Review every record before sharing it.',
+                        'Private by default. CaseSaathi assists; the user decides. Review every record before sharing it.',
                     type: NoticeType.info,
                     icon: Icons.lock_outline,
                   ),

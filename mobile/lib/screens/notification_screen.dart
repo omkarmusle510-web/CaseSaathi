@@ -110,12 +110,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Widget _buildPushSetup() {
     return ZenomPanel(
       eyebrow: 'IN-APP DELIVERY',
-      title: 'Trusted Circle alerts stay inside Zenom',
+      title: 'Trusted Circle alerts stay inside CaseSaathi',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const Text(
-              'No SMS, WhatsApp, email, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.',
+              'No SMS, WhatsApp, email, or push delivery is attempted. Linked recipients authenticate in CaseSaathi and review event-specific alerts in their private inbox.',
               style: TextStyle(
                   color: ZenomColors.muted, fontSize: 11, height: 1.5)),
         ],

@@ -37,7 +37,7 @@ export function SecurityLoadingScreen() {
   return (
     <div className="lock-screen">
       <div className="neutral-page">
-        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div>
         <div className="panel pad"><p className="eyebrow">PRIVATE WORKSPACE</p><h1>Checking security setup…</h1><p className="lede">Private records remain unavailable until the server confirms your app lock state.</p></div>
       </div>
     </div>
@@ -48,7 +48,7 @@ export function SecurityErrorScreen({ message, onRetry }) {
   return (
     <div className="lock-screen">
       <div className="neutral-page">
-        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div>
         <div className="panel pad"><p className="eyebrow">PRIVATE WORKSPACE</p><h1>Security setup unavailable</h1><p className="lede">Private records stay unavailable until the authenticated security service can be checked.</p><div className="notice error" role="alert">{message}</div><button className="button" type="button" onClick={onRetry}>Try again</button></div>
       </div>
     </div>
@@ -68,7 +68,7 @@ export function AppLockScreen({ onUnlock, busy, error }) {
   return (
     <div className="lock-screen">
       <div className="neutral-page lock-card">
-        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div>
         <div className="panel pad">
           <h1>App is locked.</h1>
           <form onSubmit={submit}>
@@ -100,7 +100,7 @@ export function EmergencyRecoveryScreen({ recovery, alert = null, location = nul
   return (
     <div className="lock-screen">
       <div className="neutral-page lock-card">
-        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div>
         <div className="panel pad">
           <p className="eyebrow">EMERGENCY LOCKDOWN / RECOVERY</p>
           <h1>App remains locked.</h1>
@@ -226,7 +226,7 @@ export function IncomingTrustedRequestsPanel({ requests = [], busy = false, onAc
         <div>
           <p className="eyebrow">INCOMING REQUESTS</p>
           <h2>Trusted Circle requests for your account</h2>
-          <div className="panel-subtitle">Explicitly accept a request while signed in to your own Zenom account to receive event-specific in-app emergency notifications. Accepting never exposes your private workspace.</div>
+          <div className="panel-subtitle">Explicitly accept a request while signed in to your own CaseSaathi account to receive event-specific in-app emergency notifications. Accepting never exposes your private workspace.</div>
         </div>
       </div>
       <div className="security-contact-list">
@@ -282,7 +282,7 @@ export function SecuritySetupGate({ security, busy, error, onSetupPin, onAcceptR
   return (
     <div className="lock-screen">
       <div className="neutral-page security-setup-page">
-        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div>
         <div className="page-heading">
           <div>
             <p className="eyebrow">PRIVATE WORKSPACE / APP LOCK SETUP</p>
@@ -390,7 +390,7 @@ export function TrustedCircleView({
     if (result.status === "email_fallback_required") {
       setNotice({
         type: "warning",
-        message: result.message || "No matching discoverable Zenom account was found for that phone number. Enter an email address to send an invitation email instead. No SMS was sent.",
+        message: result.message || "No matching discoverable CaseSaathi account was found for that phone number. Enter an email address to send an invitation email instead. No SMS was sent.",
       });
       return;
     }
@@ -456,7 +456,7 @@ export function TrustedCircleView({
           <div>
             <p className="eyebrow">SETTINGS / SECURITY</p>
             <h1>Trusted Circle (Optional)</h1>
-            <p className="lede">Trusted Circle is optional. When configured, eligible linked Zenom accounts receive event-specific in-app notifications if an app-lock or manual emergency occurs. Contacts never receive access to your account, cases, incidents, timeline, or Evidence Vault.</p>
+            <p className="lede">Trusted Circle is optional. When configured, eligible linked CaseSaathi accounts receive event-specific in-app notifications if an app-lock or manual emergency occurs. Contacts never receive access to your account, cases, incidents, timeline, or Evidence Vault.</p>
           </div>
           <div className="heading-actions">
             <button className="button secondary" type="button" onClick={onRefresh} disabled={busy || formBusy}>Refresh status</button>
@@ -468,14 +468,14 @@ export function TrustedCircleView({
             <div>
               <p className="eyebrow">SECURITY / TRUSTED CIRCLE (OPTIONAL)</p>
               <h2>Trusted Circle</h2>
-              <div className="panel-subtitle">Trusted Circle is optional—you can use Zenom with only your six-digit app PIN. If you choose to add contacts, linked recipients receive event-specific in-app emergency notifications in their own Zenom inbox without any access to your private records.</div>
+              <div className="panel-subtitle">Trusted Circle is optional—you can use CaseSaathi with only your six-digit app PIN. If you choose to add contacts, linked recipients receive event-specific in-app emergency notifications in their own CaseSaathi inbox without any access to your private records.</div>
             </div>
             <button className="button secondary small" type="button" onClick={onRefresh} disabled={busy || formBusy}>Refresh</button>
           </div>
           <p className="microcopy">
             {eligible.length
               ? `${eligible.length} linked contact${eligible.length === 1 ? " is" : "s are"} currently active for in-app emergency notifications.`
-              : "No linked contacts are active. If an emergency occurs without a linked contact, Zenom records the event honestly on the server and locks the app without claiming any recipient was notified."}
+              : "No linked contacts are active. If an emergency occurs without a linked contact, CaseSaathi records the event honestly on the server and locks the app without claiming any recipient was notified."}
           </p>
         </section>
       )}
@@ -534,7 +534,7 @@ export function TrustedCircleView({
             <div>
               <p className="eyebrow">ADD CONTACT</p>
               <h2>Add a Trusted Circle contact</h2>
-              <div className="panel-subtitle">If the email or discoverable phone matches an eligible Zenom account, Zenom creates a pending in-app request that the recipient must accept. Otherwise, Zenom sends an invitation email when email delivery is configured.</div>
+              <div className="panel-subtitle">If the email or discoverable phone matches an eligible CaseSaathi account, CaseSaathi creates a pending in-app request that the recipient must accept. Otherwise, CaseSaathi sends an invitation email when email delivery is configured.</div>
             </div>
           </div>
           <form onSubmit={invite}>
@@ -558,13 +558,13 @@ export function TrustedCircleView({
           </form>
           {!emailDelivery.available ? (
             <p className="microcopy" style={{ marginTop: 10 }}>
-              Email provider status: not configured ({emailDelivery.reason || "email_provider_not_configured"}). Existing Zenom accounts still receive in-app requests immediately; for non-users, Zenom will generate an expiring invitation link without claiming an email was sent.
+              Email provider status: not configured ({emailDelivery.reason || "email_provider_not_configured"}). Existing CaseSaathi accounts still receive in-app requests immediately; for non-users, CaseSaathi will generate an expiring invitation link without claiming an email was sent.
             </p>
           ) : null}
           {invitationUrl ? (
             <div className="invitation-link-panel">
               <strong>Expiring invitation link</strong>
-              <p>Only the intended recipient email can accept this invitation after authenticating in Zenom. It never grants access to your private records.</p>
+              <p>Only the intended recipient email can accept this invitation after authenticating in CaseSaathi. It never grants access to your private records.</p>
               <div className="copy-row">
                 <input aria-label="Private invitation link" readOnly value={invitationUrl} />
                 <button
@@ -594,13 +594,13 @@ export function TrustedCircleView({
             <div>
               <p className="eyebrow">DISCOVERY OPT-IN</p>
               <h2>Account matching preferences</h2>
-              <div className="panel-subtitle">Control whether other authenticated Zenom users can send you a pending in-app Trusted Circle request when they enter your email or unverified phone number.</div>
+              <div className="panel-subtitle">Control whether other authenticated CaseSaathi users can send you a pending in-app Trusted Circle request when they enter your email or unverified phone number.</div>
             </div>
           </div>
           <div className="settings-row">
             <div>
               <strong>Allow in-app requests by verified email</strong>
-              <p>{discovery.discoverableByEmail ? "Enabled. Other Zenom users who enter your email can create a pending in-app request for you to review." : "Disabled. Other users cannot match your account by email."}</p>
+              <p>{discovery.discoverableByEmail ? "Enabled. Other CaseSaathi users who enter your email can create a pending in-app request for you to review." : "Disabled. Other users cannot match your account by email."}</p>
             </div>
             <button
               className="switch"
@@ -630,7 +630,7 @@ export function TrustedCircleView({
             <div>
               <p className="eyebrow">LOCATION CONSENT &amp; DELIVERY</p>
               <h2>One-time emergency location</h2>
-              <div className="panel-subtitle">Controls whether Zenom may request one location snapshot after an emergency lockout or manual emergency. No SMS, WhatsApp, or push delivery is used in this phase.</div>
+              <div className="panel-subtitle">Controls whether CaseSaathi may request one location snapshot after an emergency lockout or manual emergency. No SMS, WhatsApp, or push delivery is used in this phase.</div>
             </div>
           </div>
           <div className="settings-row">
@@ -694,7 +694,7 @@ export function TrustedInvitationAcceptView() {
       if (error) throw error;
       setState({
         status: "code_requested",
-        message: "Check your email for the passwordless Zenom sign-in link. Opening that link will return you here so you can accept this Trusted Circle invitation.",
+        message: "Check your email for the passwordless CaseSaathi sign-in link. Opening that link will return you here so you can accept this Trusted Circle invitation.",
       });
     } catch (error) {
       setState({ status: "error", message: error.message || "The sign-in link could not be requested." });
@@ -708,7 +708,7 @@ export function TrustedInvitationAcceptView() {
     try {
       const result = await acceptTrustedInvitation({ token });
       scrubInvitationUrl();
-      setState({ status: "success", message: result.message || "Your Zenom account is now linked to this invitation." });
+      setState({ status: "success", message: result.message || "Your CaseSaathi account is now linked to this invitation." });
     } catch (error) {
       setState({ status: "error", message: error.message || "The invitation could not be verified." });
     }
@@ -717,18 +717,18 @@ export function TrustedInvitationAcceptView() {
   return (
     <div className="lock-screen">
       <div className="neutral-page">
-        <div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div>
+        <div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div>
         <section className="panel pad">
           <p className="eyebrow">TRUSTED CIRCLE INVITATION</p>
-          <h1>Link your Zenom account</h1>
-          <p className="lede">This invitation links your authenticated Zenom account to a Trusted Circle contact for event-specific in-app emergency notifications. Acceptance is bound to your verified email identity and never grants access to the owner's case records or Evidence Vault.</p>
+          <h1>Link your CaseSaathi account</h1>
+          <p className="lede">This invitation links your authenticated CaseSaathi account to a Trusted Circle contact for event-specific in-app emergency notifications. Acceptance is bound to your verified email identity and never grants access to the owner's case records or Evidence Vault.</p>
           {!token ? (
             <div className="notice error" role="alert">This invitation link is missing its one-time token.</div>
           ) : state.status === "success" ? (
             <div className="notice success" role="status">{state.message}</div>
           ) : !session ? (
             <form onSubmit={signIn}>
-              <SecurityField label="Your invited email address" hint="Sign in or create your passwordless Zenom account using the exact email address that received this invitation.">
+              <SecurityField label="Your invited email address" hint="Sign in or create your passwordless CaseSaathi account using the exact email address that received this invitation.">
                 <input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={!supabaseConfigured || state.status === "requesting"} placeholder="you@example.com" />
               </SecurityField>
               {state.status === "error" ? <div className="notice error" role="alert">{state.message}</div> : null}

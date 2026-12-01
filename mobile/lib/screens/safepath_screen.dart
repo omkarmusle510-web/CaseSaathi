@@ -36,7 +36,7 @@ class _SafePathScreenState extends State<SafePathScreen> {
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
       children: <Widget>[
         const Eyebrow('04 / INFORMATION & OPTIONS'),
-        Text('Zenom SafePath',
+        Text('CaseSaathi SafePath',
             style: Theme.of(context)
                 .textTheme
                 .headlineSmall
@@ -172,7 +172,7 @@ class _SafePathScreenState extends State<SafePathScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                    'Zenom SafePath does not determine whether anyone committed an offence, does not guarantee an outcome, and does not submit a complaint for you.',
+                    'CaseSaathi SafePath does not determine whether anyone committed an offence, does not guarantee an outcome, and does not submit a complaint for you.',
                     style: TextStyle(
                         color: ZenomColors.muted, fontSize: 11, height: 1.6)),
                 SizedBox(height: 11),

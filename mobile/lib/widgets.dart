@@ -30,7 +30,7 @@ class ZenomLogo extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          'zenom',
+          'CaseSaathi',
           style: TextStyle(
             color: ZenomColors.ink,
             fontSize: compact ? 22 : 24,
@@ -592,7 +592,7 @@ String formatDate(DateTime? value, {String fallback = 'Date not confirmed'}) {
 
 String destinationLabel(String? providerId) {
   return switch (providerId) {
-    'supabase_storage' => 'Private Zenom storage',
+    'supabase_storage' => 'Private CaseSaathi storage',
     'google_drive_pro' ||
     'google_drive_plus' =>
       'Approved external Drive account',

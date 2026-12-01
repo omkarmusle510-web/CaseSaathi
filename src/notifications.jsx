@@ -21,7 +21,7 @@ const NOTIFICATION_FIELDS = [
   {
     key: "inAppEnabled",
     label: "In-app Trusted Circle notifications",
-    description: "Emergency notifications are stored in Zenom and shown only to authenticated, linked recipients.",
+    description: "Emergency notifications are stored in CaseSaathi and shown only to authenticated, linked recipients.",
     capability: "inApp",
   },
 ];
@@ -549,7 +549,7 @@ export function NotificationPreferencesPanel({
          <div className="notification-preference-list">{NOTIFICATION_FIELDS.map((field) => {
           const capability = capabilityValue(state.capabilities, field.capability);
           const capabilityStatus = notificationCapabilityStatus(capability);
-           return <div className="notification-preference-row" key={field.key}><div><strong>{field.label}</strong><p>{field.description}</p><div className="notification-status-line"><span className="status green">Enabled</span><small>Created and read inside Zenom; no external delivery is attempted.</small></div></div></div>;
+           return <div className="notification-preference-row" key={field.key}><div><strong>{field.label}</strong><p>{field.description}</p><div className="notification-status-line"><span className="status green">Enabled</span><small>Created and read inside CaseSaathi; no external delivery is attempted.</small></div></div></div>;
         })}</div>
         <div className="notification-device-section"><div className="panel-header"><div><h3>Phone devices</h3><div className="panel-subtitle">Only authenticated Android or iOS devices registered by the phone app appear here. Device tokens are never shown.</div></div></div>{!state.devices.length ? <p className="microcopy">No phone devices are registered.</p> : <div className="notification-device-list">{state.devices.map((device) => <div className="device-row" key={device.id}><div><strong>{device.platform}</strong><small>Last seen {formatDate(device.lastSeenAt, "not recorded")}</small></div><div className="admin-row-actions"><span className={`status ${device.revokedAt ? "neutral" : "green"}`}>{device.revokedAt ? "Revoked" : "Registered"}</span>{!device.revokedAt ? <button className="button danger small" type="button" onClick={() => void revoke(device.id)} disabled={state.saving}>Revoke</button> : null}</div></div>)}</div>}</div>
       </> : null}
@@ -565,7 +565,7 @@ export function TrustedContactChannelSummary({ contact }) {
     return <span className="trusted-channel-summary muted">Revoked · {phoneLabel}</span>;
   }
   if (contact?.recipientLinked) {
-    return <span className="trusted-channel-summary">Linked Zenom account · {phoneLabel}</span>;
+    return <span className="trusted-channel-summary">Linked CaseSaathi account · {phoneLabel}</span>;
   }
   if (contact?.state === "pending_request" || contact?.recipientMatched) {
     return <span className="trusted-channel-summary muted">Pending in-app request (awaiting recipient acceptance) · {phoneLabel}</span>;

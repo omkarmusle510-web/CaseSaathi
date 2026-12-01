@@ -161,7 +161,7 @@ class _EmergencyConfirmDialogState extends State<EmergencyConfirmDialog> {
                 const Padding(
                   padding: EdgeInsets.only(top: 4),
                   child: Text(
-                      'To include location next time, turn on emergency location sharing in Settings → Security and allow location access for Zenom.',
+                      'To include location next time, turn on emergency location sharing in Settings → Security and allow location access for CaseSaathi.',
                       style: TextStyle(
                           color: ZenomColors.muted, fontSize: 10, height: 1.5)),
                 ),
@@ -203,7 +203,7 @@ class _EmergencyConfirmDialogState extends State<EmergencyConfirmDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-                'This device locks immediately. Zenom will create one server-recorded event, attempt one location snapshot under your existing consent, and ${widget.alertCopy}. Emergency services are not contacted and location is not continuously tracked.'),
+                'This device locks immediately. CaseSaathi will create one server-recorded event, attempt one location snapshot under your existing consent, and ${widget.alertCopy}. Emergency services are not contacted and location is not continuously tracked.'),
             const SizedBox(height: 14),
             _locationPreview(),
           ],

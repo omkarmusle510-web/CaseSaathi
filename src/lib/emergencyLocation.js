@@ -87,7 +87,7 @@ export function describeLocationOutcome({ serverStatus, fix = null, failure = nu
     const message = recipientCount === 0
       ? "The server confirmed your location was recorded with the emergency event, but no linked Trusted Circle account received an alert."
       : recipientCount > 0
-      ? "The server confirmed your location was recorded with the emergency event. Linked Trusted Circle accounts see it as a Google Maps link in their in-app alert; Zenom cannot confirm it has been seen."
+      ? "The server confirmed your location was recorded with the emergency event. Linked Trusted Circle accounts see it as a Google Maps link in their in-app alert; CaseSaathi cannot confirm it has been seen."
       : "The server confirmed your location was recorded with the emergency event.";
     return { state: "shared", mapsUrl: googleMapsUrl(fix.latitude, fix.longitude), fix, message: message + staleNote };
   }
@@ -103,9 +103,9 @@ export function describeLocationOutcome({ serverStatus, fix = null, failure = nu
 }
 
 export function describeEmergencyAlert(recipientCount) {
-  if (!Number.isFinite(recipientCount)) return { state: "unknown", message: "The emergency was recorded, but alert status was not returned. Zenom cannot confirm any Trusted Circle account was alerted." };
+  if (!Number.isFinite(recipientCount)) return { state: "unknown", message: "The emergency was recorded, but alert status was not returned. CaseSaathi cannot confirm any Trusted Circle account was alerted." };
   if (recipientCount > 0) {
-    return { state: "sent", message: `In-app alerts were created for ${recipientCount} linked Trusted Circle account${recipientCount === 1 ? "" : "s"}; Zenom cannot confirm they have been seen. Emergency services were not contacted.` };
+    return { state: "sent", message: `In-app alerts were created for ${recipientCount} linked Trusted Circle account${recipientCount === 1 ? "" : "s"}; CaseSaathi cannot confirm they have been seen. Emergency services were not contacted.` };
   }
   return { state: "none", message: "No linked Trusted Circle account was available, so no alert was created. Emergency services were not contacted." };
 }

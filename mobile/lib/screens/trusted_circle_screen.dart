@@ -86,7 +86,7 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
       return 'Pending in-app request';
     }
     if ((contact.email ?? '').isNotEmpty) return 'Invitation pending (email)';
-    return 'Pending — no Zenom account linked';
+    return 'Pending — no CaseSaathi account linked';
   }
 
   String _phoneStatusText(TrustedContact contact) {
@@ -112,7 +112,7 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                     fontWeight: FontWeight.w600, letterSpacing: -0.7)),
             const SizedBox(height: 8),
             const Text(
-                'Trusted Circle is optional. When configured, linked Zenom accounts receive event-specific in-app emergency notifications without any access to your account, cases, incidents, timeline, or Evidence Vault.',
+                'Trusted Circle is optional. When configured, linked CaseSaathi accounts receive event-specific in-app emergency notifications without any access to your account, cases, incidents, timeline, or Evidence Vault.',
                 style: TextStyle(
                     color: ZenomColors.muted, fontSize: 12, height: 1.55)),
             const SizedBox(height: 16),
@@ -177,7 +177,7 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
                 const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                        'Existing discoverable Zenom accounts receive a pending in-app request. Unregistered emails receive an invitation email when server email delivery is configured.',
+                        'Existing discoverable CaseSaathi accounts receive a pending in-app request. Unregistered emails receive an invitation email when server email delivery is configured.',
                         style: TextStyle(
                             color: ZenomColors.muted,
                             fontSize: 11,
@@ -229,9 +229,9 @@ class _TrustedCircleScreenState extends State<TrustedCircleScreen> {
             const SizedBox(height: 14),
             const ZenomPanel(
               eyebrow: 'IN-APP DELIVERY',
-              title: 'Emergency alerts stay inside Zenom',
+              title: 'Emergency alerts stay inside CaseSaathi',
               child: Text(
-                  'No SMS, WhatsApp, or push delivery is attempted. Linked recipients authenticate in Zenom and review event-specific alerts in their private inbox.',
+                  'No SMS, WhatsApp, or push delivery is attempted. Linked recipients authenticate in CaseSaathi and review event-specific alerts in their private inbox.',
                   style: TextStyle(
                       color: ZenomColors.muted, fontSize: 11, height: 1.5)),
             ),
@@ -282,7 +282,7 @@ class IncomingTrustedRequestsPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             const Text(
-                'Explicitly accept a request while signed in to your own Zenom account to receive event-specific in-app emergency notifications. Accepting never exposes your private workspace.',
+                'Explicitly accept a request while signed in to your own CaseSaathi account to receive event-specific in-app emergency notifications. Accepting never exposes your private workspace.',
                 style: TextStyle(
                     color: ZenomColors.muted, fontSize: 11, height: 1.5)),
             for (final request in requests)

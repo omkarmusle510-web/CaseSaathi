@@ -561,7 +561,9 @@ tr:last-child td { border-bottom: 0; }
   .topbar { position: static; height: 48px; padding: 0 19px; background: var(--page); border: 0; }
    .topbar-actions { gap: 5px; }
    .download-app-button { min-height: 32px; padding: 6px 8px; font-size: 11px; }
-  .discreet-toggle, .auth-form, .auth-unavailable, .auth-loading { display: none; }
+  .discreet-toggle, .auth-unavailable, .auth-loading { display: none; }
+  .topbar:has(.auth-form) { height: auto; min-height: 48px; flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+  .topbar-actions:has(.auth-form) { flex-wrap: wrap; }
   .exit-button { min-height: 32px; padding: 6px 8px; font-size: 11px; }
   .breadcrumbs { gap: 7px; font-size: 11px; }
   .page-content { padding: 20px 17px 33px; }

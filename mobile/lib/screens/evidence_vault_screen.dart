@@ -291,7 +291,7 @@ class _EvidenceVaultScreenState extends State<EvidenceVaultScreen> {
                         const SizedBox(height: 11),
                         const ZenomNotice(
                             message:
-                                'Do not treat a selected file or filename as proof of secure storage. Zenom only shows a verified state after the backend confirms the provider object and canonical metadata.',
+                                'Do not treat a selected file or filename as proof of secure storage. CaseSaathi only shows a verified state after the backend confirms the provider object and canonical metadata.',
                             type: NoticeType.warning),
                         OutlinedButton.icon(
                             onPressed: () => AppShellScope.of(context)

@@ -250,7 +250,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               const Text(
-                                  'Only contacts who accept the private invitation with their own authenticated Zenom account can receive in-app emergency notifications. They never receive account or Evidence Vault access.',
+                                  'Only contacts who accept the private invitation with their own authenticated CaseSaathi account can receive in-app emergency notifications. They never receive account or Evidence Vault access.',
                                   style: TextStyle(
                                       color: ZenomColors.muted,
                                       fontSize: 11,
@@ -310,7 +310,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                                                       fontWeight:
                                                           FontWeight.w700)),
                                               Text(
-                                                  '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone} · ${contact.recipientLinked ? 'Zenom account linked' : 'Waiting for account acceptance'}',
+                                                  '${contact.relationship.isEmpty ? 'Trusted contact' : contact.relationship} · ${contact.phone} · ${contact.recipientLinked ? 'CaseSaathi account linked' : 'Waiting for account acceptance'}',
                                                   style: const TextStyle(
                                                       color: ZenomColors.muted,
                                                       fontSize: 10))
