@@ -52,6 +52,50 @@ class EmbeddingAdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Unsupported embedding provider"):
                 ingest.embedding_config()
 
+    def test_explicit_gemini_provider_requires_2048_dimensions(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"ZENOM_EMBEDDING_PROVIDER": "gemini", "ZENOM_EMBEDDING_MODEL": "gemini-embedding-001", "GEMINI_API_KEY": "gem-key"},
+            clear=True,
+        ):
+            config = ingest.embedding_config()
+        self.assertEqual(config.provider, "gemini")
+        self.assertEqual(config.dimensions, 2048)
+
+    def test_embedding_batches_records_failure_without_silent_partial_success(self) -> None:
+        config = self.config()
+        chunk = ingest.ChunkRecord(
+            chunk_id="zk_" + "0" * 28,
+            chunk_index=0,
+            content="Section 66E IT Act",
+            content_hash="a" * 64,
+            token_count=4,
+            section_ref="Section 66E",
+            chapter_ref=None,
+            heading="Privacy",
+            page_start=1,
+            page_end=1,
+            source_url="https://www.meity.gov.in/it.pdf",
+            document_version="1",
+            metadata={},
+        )
+        with patch.object(ingest, "embedding_batch", side_effect=RuntimeError("429 rate limit")):
+            model, warnings = ingest.embedding_batches([chunk], config)
+        self.assertIsNone(model)
+        self.assertIsNone(chunk.embedding)
+        self.assertTrue(any("429 rate limit" in w for w in warnings))
+
+    def test_existing_embedded_chunks_filters_matching_model_and_2048_dim(self) -> None:
+        config = self.config()
+        fake_rows = [
+            {"chunk_id": "zk_valid", "embedding_model": config.model, "embedding": [0.1] * 2048},
+            {"chunk_id": "zk_wrong_dim", "embedding_model": config.model, "embedding": [0.1] * 1536},
+            {"chunk_id": "zk_wrong_model", "embedding_model": "other-model", "embedding": [0.1] * 2048},
+        ]
+        with patch.object(ingest, "rest_json", return_value=fake_rows):
+            found = ingest.existing_embedded_chunks(["zk_valid", "zk_wrong_dim", "zk_wrong_model"], "https://example.supabase.co", "key", config)
+        self.assertEqual(list(found.keys()), ["zk_valid"])
+
 
 if __name__ == "__main__":
     unittest.main()

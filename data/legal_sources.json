@@ -1,1 +1,1611 @@
-[]
+[
+  {
+    "key": "bns-2023",
+    "title": "Bharatiya Nyaya Sanhita, 2023",
+    "short_title": "BNS 2023",
+    "publisher": "Ministry of Home Affairs, Government of India",
+    "authority_name": "Ministry of Home Affairs (MHA)",
+    "source_url": "https://www.mha.gov.in/sites/default/files/2024-04/250883_english_01042024.pdf",
+    "canonical_url": "https://www.mha.gov.in/sites/default/files/2024-04/250883_english_01042024.pdf",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "enacted 2023; MHA English publication 1 April 2024",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": "2024-04-01",
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "BHARATIYA NYAYA SANHITA"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "bnss-2023",
+      "bsa-2023",
+      "it-act-2000-indiacode"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "referer": "https://www.mha.gov.in/en/commoncontent/new-criminal-laws",
+      "key_topics": [
+        "online_harassment",
+        "stalking_and_threats",
+        "blackmail_and_extortion",
+        "non_consensual_intimate_content",
+        "impersonation_and_identity_misuse"
+      ]
+    }
+  },
+  {
+    "key": "bsa-2023",
+    "title": "Bharatiya Sakshya Adhiniyam, 2023",
+    "short_title": "BSA 2023",
+    "publisher": "Ministry of Home Affairs, Government of India",
+    "authority_name": "Ministry of Home Affairs (MHA)",
+    "source_url": "https://www.mha.gov.in/sites/default/files/2024-04/250882_english_01042024_0.pdf",
+    "canonical_url": "https://www.mha.gov.in/sites/default/files/2024-04/250882_english_01042024_0.pdf",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "enacted 2023; MHA English publication 1 April 2024",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": "2024-04-01",
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "BHARATIYA SAKSHYA ADHINIYAM"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "bns-2023",
+      "bnss-2023",
+      "sc-arjun-panditrao-khotkar-2020"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "referer": "https://www.mha.gov.in/en/commoncontent/new-criminal-laws",
+      "key_topics": [
+        "evidence_preservation"
+      ]
+    }
+  },
+  {
+    "key": "bnss-2023",
+    "title": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+    "short_title": "BNSS 2023",
+    "publisher": "Ministry of Home Affairs, Government of India",
+    "authority_name": "Ministry of Home Affairs (MHA)",
+    "source_url": "https://www.mha.gov.in/sites/default/files/2024-04/250884_2_english_01042024.pdf",
+    "canonical_url": "https://www.mha.gov.in/sites/default/files/2024-04/250884_2_english_01042024.pdf",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "enacted 2023; MHA English publication 1 April 2024",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": "2024-04-01",
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "BHARATIYA NAGARIK SURAKSHA SANHITA"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "bns-2023",
+      "bsa-2023"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "referer": "https://www.mha.gov.in/en/commoncontent/new-criminal-laws",
+      "key_topics": [
+        "reporting_procedures",
+        "police_and_authority_procedures",
+        "appeals_and_further_options"
+      ]
+    }
+  },
+  {
+    "key": "it-act-2000-indiacode",
+    "title": "Information Technology Act, 2000",
+    "short_title": "IT Act 2000",
+    "publisher": "Legislative Department, Ministry of Law and Justice / MeitY, Government of India",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://www.indiacode.nic.in/bitstream/123456789/1999/3/A2000-21.pdf",
+    "canonical_url": "https://www.indiacode.nic.in/bitstream/123456789/1999/3/A2000-21.pdf",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "Act No. 21 of 2000 (verify 2023 Jan Vishwas amendment consolidation during ingestion)",
+    "act_number": "Act No. 21 of 2000",
+    "notification_number": null,
+    "enactment_date": "2000-06-09",
+    "publication_date": "2000-06-09",
+    "effective_from": "2000-10-17",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "INFORMATION TECHNOLOGY ACT",
+      "2000"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "it-act-2000-collection",
+      "it-rules-2021-february-2026",
+      "dpdp-act-2023",
+      "sc-shreya-singhal-2015"
+    ],
+    "review_status": "pending_review",
+    "provision_overrides": [
+      {
+        "provision_type": "section",
+        "provision_number": "43A",
+        "effective_from": "2009-10-27",
+        "effective_to": "2027-05-12",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) (IT Amendment Act 2008); scheduled for omission on 2027-05-13 by DPDP Act s.44(2) / G.S.R. 843(E)",
+        "notes": "Remains in force as of 2026-12-08 until DPDP Act s.44(2) commences on 2027-05-13."
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "66A",
+        "effective_from": "2009-10-27",
+        "effective_to": "2015-03-24",
+        "commencement_status": "repealed",
+        "commencement_notification": "Struck down in Shreya Singhal v. Union of India (2015-03-24); formally omitted by Jan Vishwas Act 2023 vide S.O. 4745(E) effective 2023-11-30",
+        "notes": "Unconstitutional and omitted; must not be cited as an active offence."
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "66E",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) (Act No. 10 of 2009)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "67A",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) (Act No. 10 of 2009)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "70B",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) / S.O. 2690(E) (Act No. 10 of 2009)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "72A",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E); civil penalty amended by Jan Vishwas Act 2023 vide S.O. 4745(E) (2023-11-30)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "79",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E); read down in Shreya Singhal v. Union of India (2015-03-24)"
+      }
+    ],
+    "metadata": {
+      "india_code_handle": "https://www.indiacode.nic.in/handle/123456789/1999",
+      "amendments": [
+        "IT (Amendment) Act, 2008 (Act No. 10 of 2009, assent 2009-02-05, commenced 2009-10-27 vide S.O. 2689(E))",
+        "Jan Vishwas (Amendment of Provisions) Act, 2023 (Act No. 18 of 2023, enacted 2023-08-11, IT provisions commenced 2023-11-30 vide S.O. 4745(E))"
+      ],
+      "verification_note": "Verify on extraction whether India Code bitstream /3/A2000-21.pdf includes 2023 Jan Vishwas amendments."
+    }
+  },
+  {
+    "key": "it-act-2000-collection",
+    "title": "Information Technology Act, 2000 (MeitY Document Collection)",
+    "short_title": "IT Act 2000 (MeitY)",
+    "publisher": "Ministry of Electronics and Information Technology, Government of India",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://www.meity.gov.in/documents/act-and-policies/information-technology-act-2000-2-YjMwETMtQWa?pageTitle=Information-Technology-Act-2000",
+    "canonical_url": "https://www.meity.gov.in/documents/act-and-policies/information-technology-act-2000-2-YjMwETMtQWa?pageTitle=Information-Technology-Act-2000",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "MeitY collection",
+    "act_number": "Act No. 21 of 2000",
+    "notification_number": null,
+    "enactment_date": "2000-06-09",
+    "publication_date": null,
+    "effective_from": "2000-10-17",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "INFORMATION TECHNOLOGY ACT",
+      "MINISTRY OF ELECTRONICS"
+    ],
+    "source_kind": "collection",
+    "resolver": "it-act",
+    "supersedes": [],
+    "related_documents": [
+      "it-act-2000-indiacode",
+      "it-rules-2021-february-2026"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "child_key": "information-technology-act-2000"
+    }
+  },
+  {
+    "key": "it-rules-2021-february-2026",
+    "title": "Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 — consolidated February 2026 version",
+    "short_title": "IT Intermediary Rules 2021 (Feb 2026)",
+    "publisher": "Ministry of Electronics and Information Technology, Government of India",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://www.meity.gov.in/static/uploads/2026/02/550681ab908f8afb135b0ad42816a1c9.pdf",
+    "canonical_url": "https://www.meity.gov.in/static/uploads/2026/02/550681ab908f8afb135b0ad42816a1c9.pdf",
+    "document_type": "rule",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "consolidated through February 2026 amendment",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "intermediaries",
+    "expected_terms": [
+      "INFORMATION TECHNOLOGY",
+      "INTERMEDIARY GUIDELINES"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "it-rules-2021-corrigendum-march-2026",
+      "it-act-2000-indiacode"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "related_case_law": [
+        "Kunal Kamra v. Union of India, Bombay HC 2024:BHC-OS:14750-DB (2024-09-26), struck down 2023 Fact Check Unit amendment to Rule 3(1)(b)(v)"
+      ]
+    }
+  },
+  {
+    "key": "it-rules-2021-corrigendum-march-2026",
+    "title": "Information Technology Rules, 2021 — official corrigendum",
+    "short_title": "IT Rules 2021 Corrigendum (Mar 2026)",
+    "publisher": "Ministry of Electronics and Information Technology, Government of India",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://www.meity.gov.in/static/uploads/2026/03/20c30107195f68865104dd4e16176f4d.pdf",
+    "canonical_url": "https://www.meity.gov.in/static/uploads/2026/03/20c30107195f68865104dd4e16176f4d.pdf",
+    "document_type": "corrigendum",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "March 2026 corrigendum",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "intermediaries",
+    "expected_terms": [
+      "CORRIGENDA",
+      "INFORMATION TECHNOLOGY"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "it-rules-2021-february-2026"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {}
+  },
+  {
+    "key": "dpdp-act-2023",
+    "title": "Digital Personal Data Protection Act, 2023",
+    "short_title": "DPDP Act 2023",
+    "publisher": "Ministry of Electronics and Information Technology, Government of India",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf",
+    "canonical_url": "https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "Act No. 22 of 2023 (enacted 2023-08-11; phased commencement per G.S.R. 843(E))",
+    "act_number": "Act No. 22 of 2023",
+    "notification_number": "G.S.R. 843(E)",
+    "enactment_date": "2023-08-11",
+    "publication_date": "2023-08-11",
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "partially_commenced",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "DIGITAL PERSONAL DATA PROTECTION ACT",
+      "MINISTRY OF ELECTRONICS"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "dpdp-commencement-gsr-843-e-2025",
+      "dpdp-rules-2025-collection",
+      "dpbi-portal-2026",
+      "it-act-2000-indiacode"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [
+      {"provision_type": "section", "provision_number": "1", "effective_from": null, "commencement_status": "partially_commenced", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "1", "subsection_number": "2", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "2", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "3", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "4", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "5", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "6", "effective_from": null, "commencement_status": "partially_commenced", "commencement_notification": "G.S.R. 843(E)", "notes": "s.6(9) Consent Managers commenced 2026-11-13; s.6(1)-(8),(10) commence 2027-05-13."},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "1", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "2", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "3", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "4", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "5", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "6", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "7", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "8", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "9", "effective_from": "2026-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)", "notes": "Consent Manager framework commenced 1 year from 2025-11-13."},
+      {"provision_type": "subsection", "provision_number": "6", "subsection_number": "10", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "7", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "8", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "9", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E); clarified by S.O. 5458(E) (2026-10-05)"},
+      {"provision_type": "section", "provision_number": "10", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E); clarified by S.O. 5458(E) (2026-10-05)"},
+      {"provision_type": "section", "provision_number": "11", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "12", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "13", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "14", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "15", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "16", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "17", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "18", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "19", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "20", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "21", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "22", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "23", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "24", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "25", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "26", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "27", "effective_from": null, "commencement_status": "partially_commenced", "commencement_notification": "G.S.R. 843(E)", "notes": "s.27(1)(d) commenced 2026-11-13; remainder of s.27 commences 2027-05-13."},
+      {"provision_type": "subsection", "provision_number": "27", "subsection_number": "1", "effective_from": null, "commencement_status": "partially_commenced", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "clause", "provision_number": "27", "subsection_number": "1", "clause_number": "d", "effective_from": "2026-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "27", "subsection_number": "2", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "28", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "29", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "30", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "31", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "32", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "33", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "34", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "35", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "36", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "37", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "38", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "39", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "40", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "41", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "42", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "43", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "section", "provision_number": "44", "effective_from": null, "commencement_status": "partially_commenced", "commencement_notification": "G.S.R. 843(E)", "notes": "s.44(1) and s.44(3) commenced 2025-11-13; s.44(2) omitting IT Act s.43A commences 2027-05-13."},
+      {"provision_type": "subsection", "provision_number": "44", "subsection_number": "1", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "44", "subsection_number": "2", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 843(E)"},
+      {"provision_type": "subsection", "provision_number": "44", "subsection_number": "3", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 843(E)"}
+    ],
+    "metadata": {
+      "india_code_pdf": "https://www.indiacode.nic.in/bitstream/123456789/21805/1/a2023-22.pdf",
+      "phased_commencement_note": "Phased commencement per G.S.R. 843(E) dated 2025-11-13; never infer effective_from from publication_date (2023-08-11).",
+      "related_instruments": [
+        "G.S.R. 843(E) (2025-11-13 commencement schedule)",
+        "S.O. 5458(E) DPDP (Removal of Difficulties) Order, 2026 (2026-10-05)"
+      ]
+    }
+  },
+  {
+    "key": "dpdp-commencement-gsr-843-e-2025",
+    "title": "DPDP Act, 2023 Commencement Notification — G.S.R. 843(E)",
+    "short_title": "DPDP Commencement G.S.R. 843(E)",
+    "publisher": "Ministry of Electronics and Information Technology, Government of India (Gazette of India)",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://egazette.gov.in/WriteReadData/2025/267647.pdf",
+    "canonical_url": "https://egazette.gov.in/WriteReadData/2025/267647.pdf",
+    "document_type": "commencement_notification",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "G.S.R. 843(E) / CG-DL-E-14112025-267647",
+    "act_number": "Act No. 22 of 2023",
+    "notification_number": "G.S.R. 843(E)",
+    "enactment_date": "2025-11-13",
+    "publication_date": "2025-11-14",
+    "effective_from": "2025-11-13",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "843",
+      "DIGITAL PERSONAL DATA PROTECTION"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "dpdp-act-2023",
+      "dpdp-rules-2025-collection"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "file_number": "F. No. AA-11038/1/2025-CL&ES",
+      "gazette_id": "CG-DL-E-14112025-267647",
+      "phased_schedule_summary": {
+        "2025-11-13": ["s.1(2)", "s.2", "ss.18-26", "s.35", "ss.38-43", "s.44(1)", "s.44(3)"],
+        "2026-11-13": ["s.6(9)", "s.27(1)(d)"],
+        "2027-05-13": ["ss.3-5", "s.6(1)-(8),(10)", "ss.7-17", "s.27(except 27(1)(d))", "ss.28-34", "ss.36-37", "s.44(2)"]
+      }
+    }
+  },
+  {
+    "key": "dpdp-rules-2025-collection",
+    "title": "Digital Personal Data Protection Rules, 2025 and related official Gazette documents",
+    "short_title": "DPDP Rules 2025",
+    "publisher": "Ministry of Electronics and Information Technology, Government of India",
+    "authority_name": "Ministry of Electronics and Information Technology (MeitY)",
+    "source_url": "https://www.meity.gov.in/documents/act-and-policies/digital-personal-data-protection-rules-2025-gDOxUjMtQWa?pageTitle=Digital-Personal-Data-Protection-Rules-2025",
+    "canonical_url": "https://www.meity.gov.in/documents/act-and-policies/digital-personal-data-protection-rules-2025-gDOxUjMtQWa?pageTitle=Digital-Personal-Data-Protection-Rules-2025",
+    "document_type": "rule",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "G.S.R. 846(E) (notified 2025-11-13, published 2025-11-14)",
+    "act_number": "Act No. 22 of 2023",
+    "notification_number": "G.S.R. 846(E)",
+    "enactment_date": "2025-11-13",
+    "publication_date": "2025-11-14",
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "partially_commenced",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "DIGITAL PERSONAL DATA PROTECTION"
+    ],
+    "source_kind": "collection",
+    "resolver": "dpdp-rules",
+    "supersedes": [],
+    "related_documents": [
+      "dpdp-act-2023",
+      "dpdp-commencement-gsr-843-e-2025",
+      "dpbi-portal-2026"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [
+      {"provision_type": "rule", "provision_number": "1", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "2", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "3", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "4", "effective_from": "2026-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(3)"},
+      {"provision_type": "schedule", "provision_number": "FIRST", "effective_from": "2026-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(3)"},
+      {"provision_type": "rule", "provision_number": "5", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "6", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "7", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "8", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "9", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "10", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "11", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "12", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "13", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "14", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "15", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "16", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "17", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "18", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "19", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "20", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "21", "effective_from": "2025-11-13", "commencement_status": "in_force", "commencement_notification": "G.S.R. 846(E) Rule 1(2)"},
+      {"provision_type": "rule", "provision_number": "22", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"},
+      {"provision_type": "rule", "provision_number": "23", "effective_from": "2027-05-13", "commencement_status": "future_commencement", "commencement_notification": "G.S.R. 846(E) Rule 1(4)"}
+    ],
+    "metadata": {
+      "related_notifications": [
+        "G.S.R. 844(E) (2025-11-13) establishing Data Protection Board of India",
+        "G.S.R. 845(E) (2025-11-13) DPBI composition (4 members)",
+        "G.S.R. 892(E) (Dec 2025) Corrigendum to DPDP Rules, 2025",
+        "S.O. 5458(E) (2026-10-05) DPDP (Removal of Difficulties) Order, 2026"
+      ]
+    }
+  },
+  {
+    "key": "dpbi-portal-2026",
+    "title": "Data Protection Board of India — Official Portal",
+    "short_title": "DPBI Portal",
+    "publisher": "Data Protection Board of India, Government of India",
+    "authority_name": "Data Protection Board of India (DPBI)",
+    "source_url": "https://dpbi.gov.in/",
+    "canonical_url": "https://dpbi.gov.in/",
+    "document_type": "advisory",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "Launched 14 November 2026",
+    "act_number": "Act No. 22 of 2023",
+    "notification_number": "G.S.R. 844(E)",
+    "enactment_date": null,
+    "publication_date": "2026-11-14",
+    "effective_from": "2026-11-14",
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "DATA PROTECTION"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "dpdp-act-2023",
+      "dpdp-rules-2025-collection"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "scope_note": "Consent Manager registration portal launched following 2026-11-13 Phase 2 commencement."
+    }
+  },
+  {
+    "key": "pocso-act-2012",
+    "title": "Protection of Children from Sexual Offences Act, 2012",
+    "short_title": "POCSO Act 2012",
+    "publisher": "Legislative Department, Ministry of Law and Justice / Ministry of Women and Child Development, Government of India",
+    "authority_name": "Ministry of Women and Child Development (MWCD)",
+    "source_url": "https://www.indiacode.nic.in/bitstream/123456789/2079/1/AA2012-32.pdf",
+    "canonical_url": "https://www.indiacode.nic.in/bitstream/123456789/2079/1/AA2012-32.pdf",
+    "document_type": "legislation",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "Act No. 32 of 2012 (verify 2019 amendment Act No. 25 of 2019 consolidation during ingestion)",
+    "act_number": "Act No. 32 of 2012",
+    "notification_number": null,
+    "enactment_date": "2012-06-19",
+    "publication_date": "2012-06-20",
+    "effective_from": "2012-11-14",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "PROTECTION OF CHILDREN FROM SEXUAL OFFENCES"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "pocso-rules-2020-collection",
+      "ncpcr-pocso-ebox",
+      "ncrp-cprgr-manual"
+    ],
+    "review_status": "pending_review",
+    "provision_overrides": [],
+    "metadata": {
+      "india_code_handle": "https://www.indiacode.nic.in/handle/123456789/2079",
+      "amendments": [
+        "POCSO (Amendment) Act, 2019 (Act No. 25 of 2019, assent 2019-08-05, commenced 2019-08-16 vide S.O. 2957(E))"
+      ]
+    }
+  },
+  {
+    "key": "pocso-rules-2020-collection",
+    "title": "Protection of Children from Sexual Offences Rules, 2020 (Mission Vatsalya WCD Collection)",
+    "short_title": "POCSO Rules 2020",
+    "publisher": "Ministry of Women and Child Development, Government of India",
+    "authority_name": "Ministry of Women and Child Development (MWCD)",
+    "source_url": "https://missionvatsalya.wcd.gov.in/act-and-rules",
+    "canonical_url": "https://missionvatsalya.wcd.gov.in/act-and-rules",
+    "document_type": "rule",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "G.S.R. 165(E) (2020-03-09)",
+    "act_number": "Act No. 32 of 2012",
+    "notification_number": "G.S.R. 165(E)",
+    "enactment_date": "2020-03-09",
+    "publication_date": "2020-03-09",
+    "effective_from": "2020-03-09",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "PROTECTION OF CHILDREN",
+      "RULES"
+    ],
+    "source_kind": "collection",
+    "resolver": "pocso-rules",
+    "supersedes": [],
+    "related_documents": [
+      "pocso-act-2012",
+      "ncpcr-pocso-ebox"
+    ],
+    "review_status": "pending_review",
+    "provision_overrides": [],
+    "metadata": {
+      "corrigendum": "G.S.R. 188(E) dated 2020-03-17 (Hindi text corrigendum)"
+    }
+  },
+  {
+    "key": "ncpcr-pocso-ebox",
+    "title": "National Commission for Protection of Child Rights — POCSO e-Box & Child Protection Portal",
+    "short_title": "NCPCR POCSO e-Box",
+    "publisher": "National Commission for Protection of Child Rights, Government of India",
+    "authority_name": "National Commission for Protection of Child Rights (NCPCR)",
+    "source_url": "https://ncpcr.gov.in/",
+    "canonical_url": "https://ncpcr.gov.in/",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "NCPCR"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "pocso-act-2012",
+      "pocso-rules-2020-collection"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "reporting_email": "pocsoebox-ncpcr@gov.in"
+    }
+  },
+  {
+    "key": "ncrp-citizen-manual",
+    "title": "National Cyber Crime Reporting Portal — Citizen Manual: Report Other Cyber Crime",
+    "short_title": "NCRP Citizen Manual (2019 v10)",
+    "publisher": "Ministry of Home Affairs / National Cyber Crime Reporting Portal, Government of India",
+    "authority_name": "Indian Cyber Crime Coordination Centre (I4C) / MHA",
+    "source_url": "https://cybercrime.gov.in/UploadMedia/MHA-CitizenManualReportOtherCyberCrime-v10.pdf",
+    "canonical_url": "https://cybercrime.gov.in/UploadMedia/MHA-CitizenManualReportOtherCyberCrime-v10.pdf",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "v10 (2019-08-30)",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": "2019-08-30",
+    "effective_from": "2019-08-30",
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "CYBER CRIME",
+      "CITIZEN MANUAL"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "ncrp-faq",
+      "ncrp-cprgr-manual",
+      "ncrp-cyberfraud-1930-instructions",
+      "i4c-manuals-collection"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "historical_note": "Dated 2019-08-30; predates 1930 helpline expansion and BNS/BNSS/BSA 2023 criminal law codes."
+    }
+  },
+  {
+    "key": "ncrp-cprgr-manual",
+    "title": "National Cyber Crime Reporting Portal — Citizen Manual: Report CP / RGR Complaints",
+    "short_title": "NCRP CP/RGR Citizen Manual",
+    "publisher": "Ministry of Home Affairs / National Cyber Crime Reporting Portal, Government of India",
+    "authority_name": "Indian Cyber Crime Coordination Centre (I4C) / MHA",
+    "source_url": "https://cybercrime.gov.in/UploadMedia/MHA-CitizenManualReportCPRGRcomplaints-v10.pdf",
+    "canonical_url": "https://cybercrime.gov.in/UploadMedia/MHA-CitizenManualReportCPRGRcomplaints-v10.pdf",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "v10",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "CYBER CRIME"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "ncrp-citizen-manual",
+      "pocso-act-2012"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "scope_note": "Official NCRP manual for reporting Child Pornography/CSAM and Rape/Gang Rape content."
+    }
+  },
+  {
+    "key": "ncrp-cyberfraud-1930-instructions",
+    "title": "National Cyber Crime Reporting Portal — Instructions for Citizen Reporting of Financial Cyber Frauds (1930)",
+    "short_title": "NCRP 1930 Cyber Fraud Instructions",
+    "publisher": "Ministry of Home Affairs / National Cyber Crime Reporting Portal, Government of India",
+    "authority_name": "Indian Cyber Crime Coordination Centre (I4C) / MHA",
+    "source_url": "https://cybercrime.gov.in/UploadMedia/instructions_citizenreportingcyberfrauds.pdf",
+    "canonical_url": "https://cybercrime.gov.in/UploadMedia/instructions_citizenreportingcyberfrauds.pdf",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "1930",
+      "CYBER"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "ncrp-citizen-manual",
+      "ncrp-faq",
+      "i4c-manuals-collection"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "helpline": "1930"
+    }
+  },
+  {
+    "key": "ncrp-faq",
+    "title": "National Cyber Crime Reporting Portal — Official FAQs",
+    "short_title": "NCRP FAQs",
+    "publisher": "National Cyber Crime Reporting Portal, Government of India",
+    "authority_name": "Indian Cyber Crime Coordination Centre (I4C) / MHA",
+    "source_url": "https://www.cybercrime.gov.in/Webform/FAQ.aspx",
+    "canonical_url": "https://www.cybercrime.gov.in/Webform/FAQ.aspx",
+    "document_type": "faq",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "CYBER CRIME"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "ncrp-citizen-manual",
+      "ncrp-cyberfraud-1930-instructions"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "status_check_url": "https://www.cybercrime.gov.in/Webform/chkackstatus.aspx"
+    }
+  },
+  {
+    "key": "i4c-manuals-collection",
+    "title": "Indian Cyber Crime Coordination Centre (I4C) — Official Manuals and SOPs",
+    "short_title": "I4C Manuals",
+    "publisher": "Indian Cyber Crime Coordination Centre, Ministry of Home Affairs, Government of India",
+    "authority_name": "Indian Cyber Crime Coordination Centre (I4C)",
+    "source_url": "https://i4c.mha.gov.in/manuals.aspx",
+    "canonical_url": "https://i4c.mha.gov.in/manuals.aspx",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "I4C"
+    ],
+    "source_kind": "collection",
+    "resolver": "i4c-manuals",
+    "supersedes": [],
+    "related_documents": [
+      "ncrp-citizen-manual",
+      "ncrp-cyberfraud-1930-instructions"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {}
+  },
+  {
+    "key": "erss-112",
+    "title": "Emergency Response Support System India — Official Emergency Guidance",
+    "short_title": "112 ERSS India",
+    "publisher": "Emergency Response Support System, Ministry of Home Affairs, Government of India",
+    "authority_name": "Ministry of Home Affairs (MHA) — ERSS 112",
+    "source_url": "https://112.gov.in/",
+    "canonical_url": "https://112.gov.in/",
+    "document_type": "emergency_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "112"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "ncrp-citizen-manual"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "state_directory_url": "https://112.gov.in/states"
+    }
+  },
+  {
+    "key": "ncw-women-helpline",
+    "title": "National Commission for Women — Complaints & 24x7 Helpline Portal",
+    "short_title": "NCW Women Helpline",
+    "publisher": "National Commission for Women, Government of India",
+    "authority_name": "National Commission for Women (NCW)",
+    "source_url": "https://www.ncw.gov.in/",
+    "canonical_url": "https://www.ncw.gov.in/",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "NATIONAL COMMISSION FOR WOMEN"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "maharashtra-mscw",
+      "erss-112"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "complaints_portal": "https://ncwapps.nic.in/",
+      "helplines": ["7827170170", "14490"]
+    }
+  },
+  {
+    "key": "certin-directions-2022",
+    "title": "CERT-In Cyber Security Directions under Section 70B(6) of the IT Act, 2000 (28 April 2022)",
+    "short_title": "CERT-In Directions (2022)",
+    "publisher": "Indian Computer Emergency Response Team (CERT-In), MeitY, Government of India",
+    "authority_name": "Indian Computer Emergency Response Team (CERT-In)",
+    "source_url": "https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf",
+    "canonical_url": "https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf",
+    "document_type": "direction",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "No. 20(3)/2022-CERT-In",
+    "act_number": "Act No. 21 of 2000",
+    "notification_number": "No. 20(3)/2022-CERT-In",
+    "enactment_date": "2022-04-28",
+    "publication_date": "2022-04-28",
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "organizational_reporting",
+    "expected_terms": [
+      "CERT-In",
+      "70B"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "certin-citizen-portal",
+      "it-act-2000-indiacode"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "faq_page_url": "https://www.cert-in.org.in/Directions70B.jsp",
+      "audience_boundary": "Applies to service providers, intermediaries, data centres, body corporates, and government organizations; CERT-In FAQs confirm individual citizens are not directly bound."
+    }
+  },
+  {
+    "key": "certin-citizen-portal",
+    "title": "CERT-In Official Portal — Citizen Cyber Advisories and Awareness",
+    "short_title": "CERT-In Citizen Advisories",
+    "publisher": "Indian Computer Emergency Response Team (CERT-In), MeitY, Government of India",
+    "authority_name": "Indian Computer Emergency Response Team (CERT-In)",
+    "source_url": "https://www.cert-in.org.in/",
+    "canonical_url": "https://www.cert-in.org.in/",
+    "document_type": "advisory",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "CERT-In"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "certin-directions-2022"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {}
+  },
+  {
+    "key": "nalsa-legal-aid",
+    "title": "National Legal Services Authority — Free Legal Aid Services (Helpline 15100)",
+    "short_title": "NALSA Free Legal Aid",
+    "publisher": "National Legal Services Authority (NALSA), Government of India",
+    "authority_name": "National Legal Services Authority (NALSA)",
+    "source_url": "https://nalsa.gov.in/legal-aid/",
+    "canonical_url": "https://nalsa.gov.in/legal-aid/",
+    "document_type": "legal_aid_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": null,
+    "act_number": "Legal Services Authorities Act, 1987",
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "law_enforcement_and_legal_aid",
+    "expected_terms": [
+      "NALSA",
+      "LEGAL AID"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "maharashtra-slsa-legal-aid"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "helpline": "15100",
+      "schemes_url": "https://nalsa.gov.in/schemes"
+    }
+  },
+  {
+    "key": "maharashtra-slsa-legal-aid",
+    "title": "Maharashtra State Legal Services Authority (MSLSA) — Free Legal Aid",
+    "short_title": "Maharashtra SLSA Legal Aid",
+    "publisher": "Maharashtra State Legal Services Authority",
+    "authority_name": "Maharashtra State Legal Services Authority (MSLSA)",
+    "source_url": "https://legalservices.maharashtra.gov.in/",
+    "canonical_url": "https://legalservices.maharashtra.gov.in/",
+    "document_type": "legal_aid_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "Maharashtra",
+    "territorial_scope": "State of Maharashtra",
+    "language": "en",
+    "version": null,
+    "act_number": "Legal Services Authorities Act, 1987",
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "law_enforcement_and_legal_aid",
+    "expected_terms": [
+      "MAHARASHTRA",
+      "LEGAL SERVICES"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "nalsa-legal-aid",
+      "maharashtra-cyber-portal"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "helplines": ["15100", "1800222324"]
+    }
+  },
+  {
+    "key": "maharashtra-cyber-portal",
+    "title": "Maharashtra Cyber (Office of ADGP-Cyber) — Official Portal & Reporting Guidance",
+    "short_title": "Maharashtra Cyber (MahaCyber)",
+    "publisher": "Maharashtra Cyber, Government of Maharashtra",
+    "authority_name": "Maharashtra Cyber (Office of ADGP-Cyber)",
+    "source_url": "https://mhcyber.gov.in/",
+    "canonical_url": "https://mhcyber.gov.in/",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "Maharashtra",
+    "territorial_scope": "State of Maharashtra",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "law_enforcement_and_legal_aid",
+    "expected_terms": [
+      "CYBER",
+      "MAHARASHTRA"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "maharashtra-police-portal",
+      "maharashtra-slsa-legal-aid",
+      "ncrp-citizen-manual"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "helplines": ["1930", "112", "181"],
+      "distinction_note": "Criminal cybercrime police reporting channel; distinct from IT Act s.46 civil adjudication at it.maharashtra.gov.in."
+    }
+  },
+  {
+    "key": "maharashtra-police-portal",
+    "title": "Maharashtra Police — Official Portal and Citizen Reporting Services",
+    "short_title": "Maharashtra Police",
+    "publisher": "Maharashtra Police, Government of Maharashtra",
+    "authority_name": "Maharashtra Police",
+    "source_url": "https://www.mahapolice.gov.in/",
+    "canonical_url": "https://www.mahapolice.gov.in/",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "Maharashtra",
+    "territorial_scope": "State of Maharashtra",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "law_enforcement_and_legal_aid",
+    "expected_terms": [
+      "MAHARASHTRA POLICE"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "maharashtra-cyber-portal",
+      "erss-112"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "citizen_portal": "https://citizen.mahapolice.gov.in/"
+    }
+  },
+  {
+    "key": "maharashtra-it-adjudicating-officer",
+    "title": "Maharashtra IT Department — Adjudicating Officer under Section 46 of the IT Act, 2000",
+    "short_title": "Maharashtra IT Adjudicating Officer (s.46)",
+    "publisher": "Directorate of Information Technology, Government of Maharashtra",
+    "authority_name": "Adjudicating Officer (IT Secretary), Government of Maharashtra",
+    "source_url": "https://it.maharashtra.gov.in/",
+    "canonical_url": "https://it.maharashtra.gov.in/",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "Maharashtra",
+    "territorial_scope": "State of Maharashtra",
+    "language": "en",
+    "version": null,
+    "act_number": "Act No. 21 of 2000",
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "civil_adjudication",
+    "expected_terms": [
+      "INFORMATION TECHNOLOGY",
+      "MAHARASHTRA"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "it-act-2000-indiacode",
+      "maharashtra-cyber-portal"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "audience_boundary": "Civil compensation adjudication under IT Act ss.46 and 58 (claims up to INR 5 crore). NOT a criminal police FIR or emergency reporting channel; criminal cyber stalking, blackmail, threats, and NCII go to 112 / 1930 / cybercrime.gov.in / mhcyber.gov.in / Maharashtra Police."
+    }
+  },
+  {
+    "key": "maharashtra-mscw",
+    "title": "Maharashtra State Commission for Women (MSCW) — Helpline and Support",
+    "short_title": "Maharashtra State Commission for Women",
+    "publisher": "Maharashtra State Commission for Women, Government of Maharashtra",
+    "authority_name": "Maharashtra State Commission for Women (MSCW)",
+    "source_url": "https://mscw.org.in/",
+    "canonical_url": "https://mscw.org.in/",
+    "document_type": "reporting_guidance",
+    "source_tier": "curated_official",
+    "jurisdiction": "Maharashtra",
+    "territorial_scope": "State of Maharashtra",
+    "language": "en",
+    "version": null,
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "general_public",
+    "expected_terms": [
+      "WOMEN",
+      "MAHARASHTRA"
+    ],
+    "source_kind": "html",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "ncw-women-helpline",
+      "maharashtra-slsa-legal-aid"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "helpline": "155209",
+      "department_url": "https://womenchild.maharashtra.gov.in/"
+    }
+  },
+  {
+    "key": "sc-shreya-singhal-2015",
+    "title": "Shreya Singhal v. Union of India — Supreme Court of India Judgment (2015)",
+    "short_title": "Shreya Singhal v. Union of India (2015)",
+    "publisher": "Supreme Court of India (DigiSCR)",
+    "authority_name": "Supreme Court of India",
+    "source_url": "https://digiscr.sci.gov.in/admin/judgement_file/judgement_pdf/2015/volume%205/Part%20I/Shreya%20Singhal%20_%20Union%20Of%20India_1701166469.pdf",
+    "canonical_url": "https://digiscr.sci.gov.in/admin/judgement_file/judgement_pdf/2015/volume%205/Part%20I/Shreya%20Singhal%20_%20Union%20Of%20India_1701166469.pdf",
+    "document_type": "judgment",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "[2015] 5 S.C.R. 963 / (2015) 5 SCC 1 / 2015 INSC 257",
+    "act_number": "W.P.(Crl.) No. 167 of 2012",
+    "notification_number": null,
+    "enactment_date": "2015-03-24",
+    "publication_date": "2015-03-24",
+    "effective_from": "2015-03-24",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "judicial_precedent",
+    "expected_terms": [
+      "SHREYA SINGHAL",
+      "66A"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "it-act-2000-indiacode",
+      "it-rules-2021-february-2026"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "holding_summary": "Struck down Section 66A of the IT Act, 2000 as unconstitutional and read down Section 79(3)(b) actual-knowledge takedown requirements to court orders or government notifications."
+    }
+  },
+  {
+    "key": "sc-puttaswamy-privacy-2017",
+    "title": "Justice K.S. Puttaswamy (Retd.) v. Union of India — Supreme Court 9-Judge Bench Judgment (2017)",
+    "short_title": "K.S. Puttaswamy v. Union of India (2017)",
+    "publisher": "Supreme Court of India",
+    "authority_name": "Supreme Court of India",
+    "source_url": "https://www.sci.gov.in/supremecourt/2012/35071/35071_2012_Judgement_24-Aug-2017.pdf",
+    "canonical_url": "https://www.sci.gov.in/supremecourt/2012/35071/35071_2012_Judgement_24-Aug-2017.pdf",
+    "document_type": "judgment",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "(2017) 10 SCC 1 / W.P.(C) No. 494 of 2012",
+    "act_number": "W.P.(C) No. 494 of 2012 (Diary No. 35071/2012)",
+    "notification_number": null,
+    "enactment_date": "2017-08-24",
+    "publication_date": "2017-08-24",
+    "effective_from": "2017-08-24",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "judicial_precedent",
+    "expected_terms": [
+      "PUTTASWAMY",
+      "PRIVACY"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "dpdp-act-2023",
+      "it-act-2000-indiacode"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "holding_summary": "Nine-judge Constitution Bench recognizing fundamental Right to Privacy (including informational privacy) under Article 21 of the Constitution of India."
+    }
+  },
+  {
+    "key": "sc-arjun-panditrao-khotkar-2020",
+    "title": "Arjun Panditrao Khotkar v. Kailash Kushanrao Gorantyal — Supreme Court Judgment (2020)",
+    "short_title": "Arjun Panditrao Khotkar (2020)",
+    "publisher": "Supreme Court of India (DigiSCR)",
+    "authority_name": "Supreme Court of India",
+    "source_url": "https://digiscr.sci.gov.in/admin/judgement_file/judgement_pdf/2020/volume%207/Part%20I/Arjun%20Panditrao%20Khotkar%20_%20Kailash%20Kushanrao%20Gorantyal%20And%20Ors._1701334263.pdf",
+    "canonical_url": "https://digiscr.sci.gov.in/admin/judgement_file/judgement_pdf/2020/volume%207/Part%20I/Arjun%20Panditrao%20Khotkar%20_%20Kailash%20Kushanrao%20Gorantyal%20And%20Ors._1701334263.pdf",
+    "document_type": "judgment",
+    "source_tier": "curated_official",
+    "jurisdiction": "India",
+    "territorial_scope": "All India",
+    "language": "en",
+    "version": "(2020) 7 SCC 1 / 2020 INSC 453 / [2020] 7 S.C.R.",
+    "act_number": "C.A. Nos. 20825-20826 of 2017",
+    "notification_number": null,
+    "enactment_date": "2020-07-14",
+    "publication_date": "2020-07-14",
+    "effective_from": "2020-07-14",
+    "effective_to": null,
+    "commencement_status": "in_force",
+    "audience_scope": "judicial_precedent",
+    "expected_terms": [
+      "ARJUN PANDITRAO KHOTKAR",
+      "65B"
+    ],
+    "source_kind": "pdf",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "bsa-2023",
+      "evidence-preservation"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "holding_summary": "Clarifies electronic evidence certification requirements under Section 65B(4) IEA (predecessor to BSA 2023 s.63) for secondary electronic records vs primary original device evidence."
+    }
+  },
+  {
+    "key": "evidence-preservation",
+    "title": "CaseSaathi Internal Guidance: Evidence Preservation",
+    "short_title": "Internal Evidence Preservation Guidance",
+    "publisher": "CaseSaathi",
+    "authority_name": "CaseSaathi (Internal Platform Guidance)",
+    "source_url": "workspace://knowledge/guidance/evidence-preservation.md",
+    "canonical_url": "workspace://knowledge/guidance/evidence-preservation.md",
+    "document_type": "zenom_guidance",
+    "source_tier": "internal_guidance",
+    "jurisdiction": "India",
+    "territorial_scope": "Platform-wide",
+    "language": "en",
+    "version": "1.0",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "internal_guidance",
+    "expected_terms": [
+      "Zenom-authored guidance"
+    ],
+    "source_kind": "markdown",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "incident-timeline",
+      "privacy-access-retention",
+      "bsa-2023"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "non_legislative_notice": "Internal platform guidance only; not legislation, legal advice, or an official government publication."
+    }
+  },
+  {
+    "key": "incident-timeline",
+    "title": "CaseSaathi Internal Guidance: Incident Timelines",
+    "short_title": "Internal Incident Timeline Guidance",
+    "publisher": "CaseSaathi",
+    "authority_name": "CaseSaathi (Internal Platform Guidance)",
+    "source_url": "workspace://knowledge/guidance/incident-timeline.md",
+    "canonical_url": "workspace://knowledge/guidance/incident-timeline.md",
+    "document_type": "zenom_guidance",
+    "source_tier": "internal_guidance",
+    "jurisdiction": "India",
+    "territorial_scope": "Platform-wide",
+    "language": "en",
+    "version": "1.0",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "internal_guidance",
+    "expected_terms": [
+      "Zenom-authored guidance"
+    ],
+    "source_kind": "markdown",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "evidence-preservation"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "non_legislative_notice": "Internal platform guidance only; not legislation, legal advice, or an official government publication."
+    }
+  },
+  {
+    "key": "legal-navigator-scope",
+    "title": "CaseSaathi Internal Guidance: Legal Navigator Scope and Limitations",
+    "short_title": "Internal Legal Navigator Scope",
+    "publisher": "CaseSaathi",
+    "authority_name": "CaseSaathi (Internal Platform Guidance)",
+    "source_url": "workspace://knowledge/guidance/legal-navigator-scope.md",
+    "canonical_url": "workspace://knowledge/guidance/legal-navigator-scope.md",
+    "document_type": "zenom_guidance",
+    "source_tier": "internal_guidance",
+    "jurisdiction": "India",
+    "territorial_scope": "Platform-wide",
+    "language": "en",
+    "version": "1.0",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "internal_guidance",
+    "expected_terms": [
+      "Zenom-authored guidance"
+    ],
+    "source_kind": "markdown",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "non_legislative_notice": "Internal platform guidance only; not legislation, legal advice, or an official government publication."
+    }
+  },
+  {
+    "key": "privacy-access-retention",
+    "title": "CaseSaathi Internal Guidance: Privacy, Access, and Evidence Retention",
+    "short_title": "Internal Privacy and Retention Guidance",
+    "publisher": "CaseSaathi",
+    "authority_name": "CaseSaathi (Internal Platform Guidance)",
+    "source_url": "workspace://knowledge/guidance/privacy-access-retention.md",
+    "canonical_url": "workspace://knowledge/guidance/privacy-access-retention.md",
+    "document_type": "zenom_guidance",
+    "source_tier": "internal_guidance",
+    "jurisdiction": "India",
+    "territorial_scope": "Platform-wide",
+    "language": "en",
+    "version": "1.0",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "internal_guidance",
+    "expected_terms": [
+      "Zenom-authored guidance"
+    ],
+    "source_kind": "markdown",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "evidence-preservation"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "non_legislative_notice": "Internal platform guidance only; not legislation, legal advice, or an official government publication."
+    }
+  },
+  {
+    "key": "reporting-emergency-fallback",
+    "title": "CaseSaathi Internal Guidance: Reporting and Emergency Fallback",
+    "short_title": "Internal Reporting and Emergency Guidance",
+    "publisher": "CaseSaathi",
+    "authority_name": "CaseSaathi (Internal Platform Guidance)",
+    "source_url": "workspace://knowledge/guidance/reporting-emergency-fallback.md",
+    "canonical_url": "workspace://knowledge/guidance/reporting-emergency-fallback.md",
+    "document_type": "zenom_guidance",
+    "source_tier": "internal_guidance",
+    "jurisdiction": "India",
+    "territorial_scope": "Platform-wide",
+    "language": "en",
+    "version": "1.0",
+    "act_number": null,
+    "notification_number": null,
+    "enactment_date": null,
+    "publication_date": null,
+    "effective_from": null,
+    "effective_to": null,
+    "commencement_status": "guidance_active",
+    "audience_scope": "internal_guidance",
+    "expected_terms": [
+      "Zenom-authored guidance"
+    ],
+    "source_kind": "markdown",
+    "resolver": null,
+    "supersedes": [],
+    "related_documents": [
+      "erss-112",
+      "ncrp-citizen-manual"
+    ],
+    "review_status": "verified",
+    "provision_overrides": [],
+    "metadata": {
+      "non_legislative_notice": "Internal platform guidance only; not legislation, legal advice, or an official government publication."
+    }
+  }
+]

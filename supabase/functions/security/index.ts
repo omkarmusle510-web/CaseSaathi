@@ -25,6 +25,7 @@ type Body = Record<string, unknown>;
 type Database = ReturnType<typeof serviceClient>;
 
 type SecurityProfile = {
+  lock_episode_id?: string | null;
   owner_id: string;
   pin_salt: string;
   pin_hash: string;

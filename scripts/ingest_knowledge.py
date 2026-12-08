@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
-"""Download, verify, extract, chunk, embed, and index Zenom trusted knowledge.
+"""Download, verify, extract, parse provisions, chunk, embed, and index CaseSaathi knowledge.
 
-The script is deliberately server-side. It never reads private case evidence,
-never places credentials in the frontend, and never marks a source verified
-without checking the downloaded title/content against its official publisher.
+The script is deliberately server-side. It reads the single-source-of-truth
+catalog from `data/legal_sources.json` (validated against
+`data/legal_sources.schema.json`), never reads private case evidence, never places
+credentials in the frontend, and never indexes unverified or low-confidence OCR
+content as verified statutory text.
 
 Examples:
+    python scripts/ingest_knowledge.py --validate-catalog
     python scripts/ingest_knowledge.py --extract
     python scripts/ingest_knowledge.py --index-existing
-
-The first command is useful in an environment without Supabase/OpenAI secrets:
-it still creates the reproducible local manifest and extraction reports. The
-second command upserts the shared index when a service-role key is available.
+    python scripts/ingest_knowledge.py --manifest-only
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -29,31 +31,58 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
 try:
     from bs4 import BeautifulSoup
-except ImportError:  # pragma: no cover - reported by the CLI
+except ImportError:  # pragma: no cover - optional at import time for unit tests
     BeautifulSoup = None
 
 try:
+    import jsonschema
+    from jsonschema import Draft202012Validator
+except ImportError:  # pragma: no cover - reported by CLI
+    jsonschema = None
+    Draft202012Validator = None
+
+try:
     from pypdf import PdfReader
-except ImportError:  # pragma: no cover - reported by the CLI
+except ImportError:  # pragma: no cover - optional when pypdfium2 is installed
     PdfReader = None
+
+try:
+    import pypdfium2 as pdfium
+except ImportError:  # pragma: no cover - optional when pypdf is installed
+    pdfium = None
+
+try:
+    import pytesseract
+    from pytesseract import Output as TesseractOutput
+except ImportError:  # pragma: no cover - optional OCR fallback
+    pytesseract = None
+    TesseractOutput = None
+
+try:
+    from pdf2image import convert_from_bytes
+except ImportError:  # pragma: no cover - optional render fallback
+    convert_from_bytes = None
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "data"
+CATALOG_PATH = DATA_DIR / "legal_sources.json"
+CATALOG_SCHEMA_PATH = DATA_DIR / "legal_sources.schema.json"
 KNOWLEDGE = ROOT / "knowledge"
 RAW_DIR = KNOWLEDGE / "raw"
 EXTRACTED_DIR = KNOWLEDGE / "extracted"
 GUIDANCE_DIR = KNOWLEDGE / "guidance"
 MANIFEST_PATH = KNOWLEDGE / "manifest.json"
 RETRIEVAL_DATE = date.today().isoformat()
-CHUNKING_VERSION = "legal-aware-450t-60overlap-v1"
-USER_AGENT = "ZenomKnowledgeIngest/1.0 (+https://zenom.local; official-source-retrieval)"
+CHUNKING_VERSION = "legal-aware-provisions-v2"
+USER_AGENT = "CaseSaathiKnowledgeIngest/2.0 (+https://casesaathi.local; official-source-retrieval)"
 CURL_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"
 EMBEDDING_DIMENSIONS = 2048
 DEFAULT_EMBEDDING_PROVIDER = "nvidia"
@@ -64,6 +93,76 @@ DEFAULT_EMBEDDING_BATCH_SIZE = 32
 MAX_EMBEDDING_BATCH_SIZE = 64
 EMBEDDING_MAX_RETRIES = 3
 
+OCR_MIN_WORD_CHARS = 40
+OCR_MIN_CONFIDENCE = 0.70
+OCR_RENDER_DPI = 200
+TARGET_CHUNK_TOKENS = 450
+MAX_CHUNK_TOKENS = 550
+OVERLAP_TOKENS = 60
+
+TRACKING_QUERY_PARAMS = {
+    "fbclid",
+    "gclid",
+    "mc_cid",
+    "mc_eid",
+    "ref",
+}
+
+DEFAULT_MAX_FRESHNESS_DAYS: dict[str, int] = {
+    "faq": 30,
+    "reporting_guidance": 60,
+    "emergency_guidance": 60,
+    "legal_aid_guidance": 60,
+    "advisory": 60,
+    "direction": 180,
+    "rule": 180,
+    "notification": 180,
+    "commencement_notification": 180,
+    "corrigendum": 180,
+    "legislation": 365,
+    "judgment": 365,
+    "zenom_guidance": 180,
+    "internal_guidance": 180,
+}
+
+STATUTORY_DOCUMENT_TYPES = {"legislation", "rule", "notification", "commencement_notification", "corrigendum", "direction"}
+
+_MONTHS = {
+    "january": 1, "jan": 1,
+    "february": 2, "feb": 2,
+    "march": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "may": 5,
+    "june": 6, "jun": 6,
+    "july": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
+
+
+class CatalogValidationError(ValueError):
+    """Raised when the legal source catalog fails JSON Schema or semantic validation."""
+
+    def __init__(self, errors: list[str]):
+        self.errors = errors
+        super().__init__("; ".join(errors))
+
+
+@dataclass
+class ProvisionOverride:
+    provision_type: str
+    provision_number: str
+    commencement_status: str
+    subsection_number: Optional[str] = None
+    clause_number: Optional[str] = None
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
+    commencement_notification: Optional[str] = None
+    notes: Optional[str] = None
+
 
 @dataclass
 class SourceSpec:
@@ -72,12 +171,102 @@ class SourceSpec:
     publisher: str
     source_url: str
     document_type: str
+    source_tier: str = "curated_official"
     jurisdiction: str = "India"
-    version: Optional[str] = None
-    publication_date: Optional[str] = None
-    kind: str = "pdf"
+    commencement_status: str = "unknown"
+    audience_scope: str = "general_public"
     expected_terms: list[str] = field(default_factory=list)
+    source_kind: str = "pdf"
+    review_status: str = "pending_review"
+    short_title: Optional[str] = None
+    authority_name: Optional[str] = None
+    canonical_url: Optional[str] = None
+    territorial_scope: Optional[str] = None
+    language: str = "en"
+    version: Optional[str] = None
+    act_number: Optional[str] = None
+    notification_number: Optional[str] = None
+    enactment_date: Optional[str] = None
+    publication_date: Optional[str] = None
+    effective_from: Optional[str] = None
+    effective_to: Optional[str] = None
     resolver: Optional[str] = None
+    supersedes: list[str] = field(default_factory=list)
+    related_documents: list[str] = field(default_factory=list)
+    provision_overrides: list[ProvisionOverride] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def kind(self) -> str:
+        return self.source_kind
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "SourceSpec":
+        overrides = [
+            item if isinstance(item, ProvisionOverride) else ProvisionOverride(**item)
+            for item in raw.get("provision_overrides") or []
+        ]
+        source_kind = raw.get("source_kind") or raw.get("kind") or "pdf"
+        return cls(
+            key=raw["key"],
+            title=raw["title"],
+            publisher=raw["publisher"],
+            source_url=raw["source_url"],
+            document_type=raw["document_type"],
+            source_tier=raw.get("source_tier", "curated_official"),
+            jurisdiction=raw.get("jurisdiction", "India"),
+            commencement_status=raw.get("commencement_status", "unknown"),
+            audience_scope=raw.get("audience_scope", "general_public"),
+            expected_terms=list(raw.get("expected_terms") or []),
+            source_kind=source_kind,
+            review_status=raw.get("review_status", "pending_review"),
+            short_title=raw.get("short_title"),
+            authority_name=raw.get("authority_name"),
+            canonical_url=raw.get("canonical_url"),
+            territorial_scope=raw.get("territorial_scope"),
+            language=raw.get("language") or "en",
+            version=raw.get("version"),
+            act_number=raw.get("act_number"),
+            notification_number=raw.get("notification_number"),
+            enactment_date=raw.get("enactment_date"),
+            publication_date=raw.get("publication_date"),
+            effective_from=raw.get("effective_from"),
+            effective_to=raw.get("effective_to"),
+            resolver=raw.get("resolver"),
+            supersedes=list(raw.get("supersedes") or []),
+            related_documents=list(raw.get("related_documents") or []),
+            provision_overrides=overrides,
+            metadata=dict(raw.get("metadata") or {}),
+        )
+
+
+@dataclass
+class ProvisionRecord:
+    provision_key: str
+    act_key: str
+    provision_type: str
+    provision_number: str
+    subsection_number: Optional[str]
+    clause_number: Optional[str]
+    parent_provision_key: Optional[str]
+    chapter_number: Optional[str]
+    heading: Optional[str]
+    provision_text: str
+    proviso_text: Optional[str]
+    explanation_text: Optional[str]
+    illustration_text: Optional[str]
+    amendment_notes: Optional[str]
+    jurisdiction: str
+    source_url: str
+    page_start: Optional[int]
+    page_end: Optional[int]
+    publication_date: Optional[str]
+    effective_from: Optional[str]
+    effective_to: Optional[str]
+    commencement_status: str
+    commencement_notification: Optional[str]
+    version: str
+    content_hash: str
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -96,6 +285,13 @@ class ChunkRecord:
     source_url: str
     document_version: Optional[str]
     metadata: dict[str, Any]
+    subsection_ref: Optional[str] = None
+    clause_ref: Optional[str] = None
+    provision_key: Optional[str] = None
+    has_proviso: bool = False
+    has_explanation: bool = False
+    ocr_confidence: Optional[float] = None
+    needs_manual_review: bool = False
     embedding: Optional[list[float]] = None
     embedding_model: Optional[str] = None
 
@@ -134,18 +330,267 @@ def canonicalize(text: str) -> str:
     return "\n".join(lines).strip()
 
 
-def request_bytes(url: str) -> tuple[bytes, str, str, Optional[str]]:
-    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/pdf,*/*", "Referer": url})
+def canonicalize_url(url: str) -> str:
+    """Normalize https:// and workspace:// URLs and strip tracking parameters."""
+    raw = (url or "").strip()
+    if not raw:
+        raise ValueError("URL cannot be empty")
+    parsed = urlparse(raw)
+    scheme = parsed.scheme.lower()
+    if scheme == "workspace":
+        clean_path = re.sub(r"/{2,}", "/", parsed.path)
+        return f"workspace://{parsed.netloc}{clean_path}"
+    if scheme != "https":
+        raise ValueError(f"Only https:// or workspace:// URLs are supported, got: {url}")
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise ValueError(f"URL is missing a host: {url}")
+    port = parsed.port
+    netloc = f"{host}:{port}" if port and port != 443 else host
+    path = re.sub(r"/{2,}", "/", parsed.path or "/")
+    filtered_query = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key.lower() not in TRACKING_QUERY_PARAMS and not key.lower().startswith("utm_")
+    ]
+    query = urlencode(filtered_query, doseq=True)
+    return urlunparse((scheme, netloc, path, "", query, ""))
+
+
+def parse_iso_date(value: Optional[str], field_name: str) -> Optional[date]:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} has invalid ISO calendar date '{value}'") from exc
+
+
+def resolve_workspace_path(source_url: str) -> Path:
+    if not source_url.startswith("workspace://"):
+        raise ValueError(f"Not a workspace URL: {source_url}")
+    relative = source_url[len("workspace://"):].lstrip("/")
+    candidate = (ROOT / relative).resolve()
+    try:
+        candidate.relative_to(ROOT.resolve())
+    except ValueError as exc:
+        raise ValueError(f"Workspace path escapes repository root: {source_url}") from exc
+    return candidate
+
+
+def load_catalog(
+    catalog_path: Path = CATALOG_PATH,
+    schema_path: Path = CATALOG_SCHEMA_PATH,
+    *,
+    verify_workspace_files: bool = False,
+) -> tuple[list[SourceSpec], dict[str, Any]]:
+    """Load and validate data/legal_sources.json against data/legal_sources.schema.json."""
+    if jsonschema is None or Draft202012Validator is None:
+        raise RuntimeError("jsonschema is required to validate the legal source catalog")
+    if not schema_path.is_file():
+        raise CatalogValidationError([f"catalog schema file not found: {schema_path}"])
+    if not catalog_path.is_file():
+        raise CatalogValidationError([f"legal source catalog not found: {catalog_path}"])
+
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        raw_catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise CatalogValidationError([f"invalid JSON in catalog or schema: {exc}"]) from exc
+
+    validator = Draft202012Validator(schema)
+    schema_errors = sorted(validator.iter_errors(raw_catalog), key=lambda err: list(err.path))
+    errors: list[str] = []
+    for err in schema_errors:
+        loc = ".".join(str(part) for part in err.path) or "<root>"
+        errors.append(f"{loc}: {err.message}")
+    if errors:
+        raise CatalogValidationError(errors)
+
+    specs: list[SourceSpec] = []
+    seen_keys: set[str] = set()
+    seen_urls: dict[str, str] = {}
+    warnings: list[str] = []
+
+    for index, item in enumerate(raw_catalog):
+        key = item["key"]
+        if key in seen_keys:
+            errors.append(f"[{index}] duplicate catalog key '{key}'")
+        seen_keys.add(key)
+
+        try:
+            canon = canonicalize_url(item.get("canonical_url") or item["source_url"])
+        except ValueError as exc:
+            errors.append(f"[{key}] {exc}")
+            canon = item["source_url"]
+
+        metadata = item.get("metadata") or {}
+        if canon in seen_urls and not metadata.get("allow_shared_canonical_url"):
+            errors.append(f"[{key}] duplicate canonical_url '{canon}' already used by '{seen_urls[canon]}'")
+        seen_urls.setdefault(canon, key)
+
+        for field_name in ("enactment_date", "publication_date", "effective_from", "effective_to"):
+            try:
+                parse_iso_date(item.get(field_name), f"{key}.{field_name}")
+            except ValueError as exc:
+                errors.append(str(exc))
+
+        eff_from = item.get("effective_from")
+        eff_to = item.get("effective_to")
+        if eff_from and eff_to and eff_from > eff_to:
+            errors.append(f"[{key}] effective_from ({eff_from}) cannot be after effective_to ({eff_to})")
+
+        if key in (item.get("supersedes") or []):
+            errors.append(f"[{key}] document cannot supersede itself")
+
+        if item.get("source_tier") == "internal_guidance":
+            if not item["source_url"].startswith("workspace://"):
+                errors.append(f"[{key}] internal_guidance must use workspace:// source_url")
+            if item.get("commencement_status") not in {"guidance_active", "superseded", "unknown"}:
+                errors.append(f"[{key}] internal_guidance cannot use legislative commencement_status '{item.get('commencement_status')}'")
+
+        if item.get("source_kind") == "markdown" and verify_workspace_files:
+            try:
+                path = resolve_workspace_path(item["source_url"])
+                if not path.is_file():
+                    errors.append(f"[{key}] workspace guidance file missing: {path}")
+            except ValueError as exc:
+                errors.append(f"[{key}] {exc}")
+
+        for ov_idx, ov in enumerate(item.get("provision_overrides") or []):
+            for ov_field in ("effective_from", "effective_to"):
+                try:
+                    parse_iso_date(ov.get(ov_field), f"{key}.provision_overrides[{ov_idx}].{ov_field}")
+                except ValueError as exc:
+                    errors.append(str(exc))
+            if ov.get("effective_from") and ov.get("effective_to") and ov["effective_from"] > ov["effective_to"]:
+                errors.append(f"[{key}.provision_overrides[{ov_idx}]] effective_from cannot be after effective_to")
+
+        specs.append(SourceSpec.from_dict(item))
+
+    if verify_workspace_files and GUIDANCE_DIR.is_dir():
+        registered_guidance = {
+            Path(spec.source_url[len("workspace://"):]).name
+            for spec in specs
+            if spec.source_url.startswith("workspace://knowledge/guidance/")
+        }
+        for path in sorted(GUIDANCE_DIR.glob("*.md")):
+            if path.name not in registered_guidance:
+                warnings.append(f"unregistered guidance markdown file in knowledge/guidance/: {path.name}")
+
+    if errors:
+        raise CatalogValidationError(errors)
+
+    summary = {
+        "valid": True,
+        "count": len(specs),
+        "by_tier": _count_by(specs, lambda s: s.source_tier),
+        "by_type": _count_by(specs, lambda s: s.document_type),
+        "by_jurisdiction": _count_by(specs, lambda s: s.jurisdiction),
+        "warnings": warnings,
+    }
+    return specs, summary
+
+
+def _count_by(items: Iterable[Any], key_fn: Callable[[Any], str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for item in items:
+        label = key_fn(item)
+        counts[label] = counts.get(label, 0) + 1
+    return counts
+
+
+def validate_catalog(
+    catalog_path: Path = CATALOG_PATH,
+    schema_path: Path = CATALOG_SCHEMA_PATH,
+    *,
+    verify_workspace_files: bool = True,
+) -> dict[str, Any]:
+    _, summary = load_catalog(catalog_path, schema_path, verify_workspace_files=verify_workspace_files)
+    return summary
+
+
+def source_specs(
+    source_keys: Optional[Iterable[str]] = None,
+    *,
+    catalog_path: Path = CATALOG_PATH,
+    schema_path: Path = CATALOG_SCHEMA_PATH,
+) -> list[SourceSpec]:
+    specs, _ = load_catalog(catalog_path, schema_path, verify_workspace_files=False)
+    if source_keys is None:
+        return specs
+    requested = {key.strip() for key in source_keys if key and key.strip()}
+    if not requested:
+        return specs
+    filtered = [spec for spec in specs if spec.key in requested]
+    missing = sorted(requested - {spec.key for spec in filtered})
+    if missing:
+        raise CatalogValidationError([f"unknown source_key(s): {', '.join(missing)}"])
+    return filtered
+
+
+def assess_source_freshness(
+    spec: SourceSpec,
+    retrieval_date: Optional[str],
+    *,
+    as_of_date: Optional[str] = None,
+) -> dict[str, Any]:
+    ref_day = parse_iso_date(as_of_date or RETRIEVAL_DATE, "as_of_date") or date.today()
+    max_age_days = int(spec.metadata.get("max_age_days") or DEFAULT_MAX_FRESHNESS_DAYS.get(spec.document_type, 180))
+    warnings: list[str] = []
+
+    if spec.commencement_status in {"superseded", "repealed"}:
+        status = "superseded"
+        warnings.append(f"{spec.key} is marked {spec.commencement_status}")
+    elif spec.effective_to and spec.effective_to < ref_day.isoformat():
+        status = "superseded"
+        warnings.append(f"{spec.key} effective_to ({spec.effective_to}) precedes {ref_day.isoformat()}")
+    elif spec.commencement_status == "future_commencement" or (spec.effective_from and spec.effective_from > ref_day.isoformat()):
+        status = "future_commencement"
+    elif not retrieval_date:
+        status = "unverified"
+        warnings.append(f"{spec.key} has no retrieval_date")
+    else:
+        retrieved = parse_iso_date(retrieval_date, f"{spec.key}.retrieval_date")
+        age_days = (ref_day - retrieved).days if retrieved else 0
+        if age_days > max_age_days:
+            status = "stale"
+            warnings.append(f"{spec.key} retrieved {age_days} days ago (threshold {max_age_days}d)")
+        else:
+            status = "fresh"
+        return {
+            "freshness_status": status,
+            "age_days": age_days,
+            "max_age_days": max_age_days,
+            "warnings": warnings,
+        }
+
+    return {
+        "freshness_status": status,
+        "age_days": None,
+        "max_age_days": max_age_days,
+        "warnings": warnings,
+    }
+
+
+def request_bytes(url: str, *, referer: Optional[str] = None) -> tuple[bytes, str, str, Optional[str]]:
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/pdf,*/*",
+        "Referer": referer or url,
+    }
+    request = Request(url, headers=headers)
     try:
         with urlopen(request, timeout=60) as response:
             body = response.read()
-            return body, response.headers.get_content_type(), response.geturl(), None
+            return body, response.headers.get_content_type(), canonicalize_url(response.geturl()), None
     except Exception as original_error:
-        # Several official Indian government hosts reject Python's default
-        # user agent or expose an expired intermediate certificate. Retry with
-        # curl, preserving the official host and recording a transport warning.
+        # Official Indian government portals occasionally block Python's urllib UA
+        # or present legacy TLS chains; fall back to curl while preserving HTTPS.
         curl_args = ["curl.exe", "-L", "--fail", "--silent", "--show-error", "-A", CURL_USER_AGENT]
-        if "mha.gov.in" in url:
+        if referer:
+            curl_args.extend(["-e", referer])
+        elif "mha.gov.in" in url:
             curl_args.extend(["-e", "https://www.mha.gov.in/en/commoncontent/new-criminal-laws"])
         if "cybercrime.gov.in" in url:
             curl_args.append("-k")
@@ -154,7 +599,7 @@ def request_bytes(url: str) -> tuple[bytes, str, str, Optional[str]]:
             result = subprocess.run(curl_args, check=True, capture_output=True, timeout=120)
             body = result.stdout
             content_type = "application/pdf" if body.startswith(b"%PDF-") else "text/html"
-            return body, content_type, url, f"Python HTTPS retrieval failed ({original_error}); curl fallback used"
+            return body, content_type, canonicalize_url(url), f"Python HTTPS retrieval failed ({original_error}); curl fallback used"
         except Exception:
             raise original_error
 
@@ -164,86 +609,372 @@ def looks_like_pdf(body: bytes, content_type: str) -> bool:
 
 
 def resolve_collection_links(spec: SourceSpec) -> list[SourceSpec]:
-    body, _, final_url, _ = request_bytes(spec.source_url)
+    referer = spec.metadata.get("referer")
+    body, _, final_url, _ = request_bytes(spec.source_url, referer=referer)
     if BeautifulSoup is None:
         raise RuntimeError("beautifulsoup4 is required to resolve official collection pages")
     soup = BeautifulSoup(body, "html.parser")
     for element in soup(["script", "style", "nav", "footer", "header"]):
         element.decompose()
+
     found: list[SourceSpec] = []
     for anchor in soup.select("a[href]"):
-        href = urljoin(final_url, anchor.get("href", ""))
+        href_raw = urljoin(final_url, anchor.get("href", ""))
+        if not href_raw.lower().startswith("https://"):
+            continue
+        href = canonicalize_url(href_raw)
         text = " ".join(anchor.get_text(" ", strip=True).split())
         haystack = f"{text} {href}".casefold()
-        if not any(token in haystack for token in (".pdf", "download", "document", "file")):
+        if not any(token in haystack for token in (".pdf", "download", "document", "file", "bitstream")):
             continue
+
         if spec.resolver == "it-act":
             if not any(token in haystack for token in ("information technology", "it act", "information_technology", "it_act")):
                 continue
-            child_key = "information-technology-act-2000"
+            child_key = spec.metadata.get("child_key") or "information-technology-act-2000"
             child_title = "Information Technology Act, 2000"
             child_type = "legislation"
-        else:
+        elif spec.resolver == "dpdp-rules":
             if not any(token in haystack for token in ("data protection", "dpdp", "rules", "corrigendum", "commencement", "notification")):
                 continue
             normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
-            child_key = f"{spec.key}-{normalized[:70]}"
+            child_key = f"{spec.key}-{normalized[:60]}"
             child_title = text or spec.title
-            child_type = "corrigendum" if "corrigendum" in haystack else "rule"
-        if href.lower().endswith(".pdf") or ".pdf?" in href.lower() or "/sites/" in href.lower() or "/static/" in href.lower():
+            if "corrigendum" in haystack:
+                child_type = "corrigendum"
+            elif "commencement" in haystack or "notification" in haystack:
+                child_type = "notification"
+            else:
+                child_type = "rule"
+        elif spec.resolver == "indiacode-pdf":
+            if "/bitstream/" not in href.lower() and not href.lower().endswith(".pdf"):
+                continue
+            child_key = spec.metadata.get("child_key") or f"{spec.key}-pdf"
+            child_title = spec.title
+            child_type = spec.document_type
+        elif spec.resolver == "pocso-rules":
+            if not any(token in haystack for token in ("pocso", "protection of children", "rules")):
+                continue
+            normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
+            child_key = f"{spec.key}-{normalized[:60]}"
+            child_title = text or spec.title
+            child_type = "rule"
+        elif spec.resolver == "i4c-manuals":
+            if not any(token in haystack for token in ("manual", "ncrp", "1930", "cyber", "sop", "handbook")):
+                continue
+            normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
+            child_key = f"{spec.key}-{normalized[:60]}"
+            child_title = text or spec.title
+            child_type = "reporting_guidance"
+        else:
+            normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
+            child_key = f"{spec.key}-{normalized[:60]}"
+            child_title = text or spec.title
+            child_type = spec.document_type
+
+        if (
+            href.lower().endswith(".pdf")
+            or ".pdf?" in href.lower()
+            or "/sites/" in href.lower()
+            or "/static/" in href.lower()
+            or "/bitstream/" in href.lower()
+        ):
             found.append(SourceSpec(
                 key=child_key,
                 title=child_title,
+                short_title=spec.short_title,
                 publisher=spec.publisher,
+                authority_name=spec.authority_name,
                 source_url=href,
+                canonical_url=href,
                 document_type=child_type,
+                source_tier=spec.source_tier,
                 jurisdiction=spec.jurisdiction,
+                territorial_scope=spec.territorial_scope,
+                language=spec.language,
                 version=spec.version,
-                kind="pdf",
-                expected_terms=spec.expected_terms,
+                act_number=spec.act_number,
+                notification_number=spec.notification_number,
+                enactment_date=spec.enactment_date,
+                publication_date=spec.publication_date,
+                effective_from=spec.effective_from,
+                effective_to=spec.effective_to,
+                commencement_status=spec.commencement_status,
+                audience_scope=spec.audience_scope,
+                expected_terms=list(spec.expected_terms),
+                source_kind="pdf",
+                resolver=None,
+                supersedes=list(spec.supersedes),
+                related_documents=list(dict.fromkeys([*spec.related_documents, spec.key])),
+                review_status=spec.review_status,
+                provision_overrides=list(spec.provision_overrides),
                 metadata={**spec.metadata, "collection_url": spec.source_url, "collection_link_text": text},
             ))
-            if spec.resolver == "it-act":
+            if spec.resolver in {"it-act", "indiacode-pdf"}:
                 break
+
     if not found:
         raise RuntimeError(f"no qualifying official PDF links found on {spec.source_url}")
     unique: dict[str, SourceSpec] = {item.source_url: item for item in found}
     return list(unique.values())
 
 
-def source_specs() -> list[SourceSpec]:
+def is_unusable_page_text(text: str) -> tuple[bool, Optional[str]]:
+    cleaned = (text or "").strip()
+    word_chars = len(re.sub(r"\W+", "", cleaned))
+    if word_chars < OCR_MIN_WORD_CHARS:
+        return True, f"missing or sparse embedded text ({word_chars} word chars < {OCR_MIN_WORD_CHARS})"
+    if cleaned.count("\ufffd") >= 3 or len(re.findall(r"\(cid:\d+\)", cleaned)) >= 3:
+        return True, "garbled replacement or CID glyph encoding"
+    allowed = sum(
+        1
+        for ch in cleaned
+        if unicodedata.category(ch)[0] in {"L", "N", "M", "Z"}
+        or ch in ".,;:()-/'\"—–―[]%₹§&\n\t"
+    )
+    if len(cleaned) >= 40 and (allowed / len(cleaned)) < 0.70:
+        return True, "garbled or non-textual character distribution"
+    return False, None
+
+
+def resolve_tesseract_cmd() -> Optional[str]:
+    candidates = [
+        env("TESSERACT_CMD"),
+        shutil.which("tesseract"),
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(candidate)
+    return None
+
+
+def _extract_native_pages_pypdf(body: bytes) -> list[dict[str, Any]]:
+    if PdfReader is None:
+        raise RuntimeError("pypdf is not installed")
+    reader = PdfReader(io.BytesIO(body))
     return [
-        SourceSpec("bns-2023", "Bharatiya Nyaya Sanhita, 2023", "Ministry of Home Affairs, Government of India", "https://www.mha.gov.in/sites/default/files/2024-04/250883_english_01042024.pdf", "legislation", version="enacted 2023; MHA English publication 1 April 2024", expected_terms=["BHARATIYA NYAYA SANHITA"]),
-        SourceSpec("bsa-2023", "Bharatiya Sakshya Adhiniyam, 2023", "Ministry of Home Affairs, Government of India", "https://www.mha.gov.in/sites/default/files/2024-04/250882_english_01042024_0.pdf", "legislation", version="enacted 2023; MHA English publication 1 April 2024", expected_terms=["BHARATIYA SAKSHYA ADHINIYAM"]),
-        SourceSpec("bnss-2023", "Bharatiya Nagarik Suraksha Sanhita, 2023", "Ministry of Home Affairs, Government of India", "https://www.mha.gov.in/sites/default/files/2024-04/250884_2_english_01042024.pdf", "legislation", version="enacted 2023; MHA English publication 1 April 2024", expected_terms=["BHARATIYA NAGARIK SURAKSHA SANHITA"]),
-        SourceSpec("it-act-2000-collection", "Information Technology Act, 2000", "Ministry of Electronics and Information Technology, Government of India", "https://www.meity.gov.in/documents/act-and-policies/information-technology-act-2000-2-YjMwETMtQWa?pageTitle=Information-Technology-Act-2000", "legislation", kind="collection", resolver="it-act", expected_terms=["INFORMATION TECHNOLOGY ACT", "MINISTRY OF ELECTRONICS"]),
-        SourceSpec("it-rules-2021-february-2026", "Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 — consolidated February 2026 version", "Ministry of Electronics and Information Technology, Government of India", "https://www.meity.gov.in/static/uploads/2026/02/550681ab908f8afb135b0ad42816a1c9.pdf", "rule", version="consolidated through February 2026 amendment", expected_terms=["INFORMATION TECHNOLOGY", "INTERMEDIARY GUIDELINES"]),
-        SourceSpec("it-rules-2021-corrigendum-march-2026", "Information Technology Rules, 2021 — official corrigendum", "Ministry of Electronics and Information Technology, Government of India", "https://www.meity.gov.in/static/uploads/2026/03/20c30107195f68865104dd4e16176f4d.pdf", "corrigendum", version="March 2026 corrigendum", expected_terms=["CORRIGENDA", "INFORMATION TECHNOLOGY"]),
-        SourceSpec("dpdp-act-2023", "Digital Personal Data Protection Act, 2023", "Ministry of Electronics and Information Technology, Government of India", "https://www.meity.gov.in/writereaddata/files/Digital%20Personal%20Data%20Protection%20Act%202023.pdf", "legislation", version="enacted 2023", expected_terms=["DIGITAL PERSONAL DATA PROTECTION ACT", "MINISTRY OF ELECTRONICS"]),
-        SourceSpec("dpdp-rules-2025-collection", "Digital Personal Data Protection Rules, 2025 and related official documents", "Ministry of Electronics and Information Technology, Government of India", "https://www.meity.gov.in/documents/act-and-policies/digital-personal-data-protection-rules-2025-gDOxUjMtQWa?pageTitle=Digital-Personal-Data-Protection-Rules-2025", "rule", kind="collection", resolver="dpdp-rules", version="2025 collection", expected_terms=["DIGITAL PERSONAL DATA PROTECTION"]),
-        SourceSpec("ncrp-citizen-manual", "National Cyber Crime Reporting Portal — Citizen Manual: Report Other Cyber Crime", "Ministry of Home Affairs / National Cyber Crime Reporting Portal, Government of India", "https://cybercrime.gov.in/UploadMedia/MHA-CitizenManualReportOtherCyberCrime-v10.pdf", "reporting_guidance", version="v10", expected_terms=["CYBER CRIME", "CITIZEN MANUAL"]),
-        SourceSpec("ncrp-faq", "National Cyber Crime Reporting Portal — official FAQs", "National Cyber Crime Reporting Portal, Government of India", "https://www.cybercrime.gov.in/Webform/FAQ.aspx", "faq", kind="html", expected_terms=["CYBER CRIME"]),
-        SourceSpec("erss-112", "Emergency Response Support System India — official emergency guidance", "Emergency Response Support System, Government of India", "https://112.gov.in/", "emergency_guidance", kind="html", expected_terms=["112"]),
+        {"page": number, "text": canonicalize(page.extract_text() or "")}
+        for number, page in enumerate(reader.pages, 1)
     ]
 
 
-def extract_pdf(spec: SourceSpec, body: bytes) -> tuple[list[dict[str, Any]], str, list[str], int]:
-    if PdfReader is None:
-        raise RuntimeError("pypdf is required for PDF extraction")
-    reader = PdfReader(__import__("io").BytesIO(body))
+def _extract_native_pages_pypdfium2(body: bytes) -> list[dict[str, Any]]:
+    if pdfium is None:
+        raise RuntimeError("pypdfium2 is not installed")
+    doc = pdfium.PdfDocument(body)
     pages: list[dict[str, Any]] = []
+    try:
+        for index in range(len(doc)):
+            page = doc[index]
+            textpage = page.get_textpage()
+            try:
+                text = canonicalize(textpage.get_text_bounded() or "")
+            finally:
+                textpage.close()
+                page.close()
+            pages.append({"page": index + 1, "text": text})
+    finally:
+        doc.close()
+    return pages
+
+
+def _render_pdf_page_image(body: bytes, page_number: int) -> Any:
+    if pdfium is not None:
+        doc = pdfium.PdfDocument(body)
+        try:
+            page = doc[page_number - 1]
+            bitmap = page.render(scale=OCR_RENDER_DPI / 72.0)
+            try:
+                return bitmap.to_pil()
+            finally:
+                bitmap.close()
+                page.close()
+        finally:
+            doc.close()
+    if convert_from_bytes is not None:
+        images = convert_from_bytes(body, dpi=OCR_RENDER_DPI, first_page=page_number, last_page=page_number)
+        if images:
+            return images[0]
+    raise RuntimeError("No PDF page renderer available (requires pypdfium2 or pdf2image)")
+
+
+def _run_tesseract_ocr(image: Any) -> tuple[str, float]:
+    if pytesseract is None or TesseractOutput is None:
+        raise RuntimeError("pytesseract is required for OCR fallback")
+    cmd = resolve_tesseract_cmd()
+    if not cmd:
+        raise RuntimeError("tesseract binary not found")
+    pytesseract.pytesseract.tesseract_cmd = cmd
+    data = pytesseract.image_to_data(image, output_type=TesseractOutput.DICT)
+
+    lines: dict[tuple[int, int, int], list[str]] = {}
+    confs: list[float] = []
+    texts = data.get("text") or []
+    raw_confs = data.get("conf") or []
+    blocks = data.get("block_num") or [0] * len(texts)
+    pars = data.get("par_num") or [0] * len(texts)
+    line_nums = data.get("line_num") or [0] * len(texts)
+
+    for word, conf_raw, block, par, line_num in zip(texts, raw_confs, blocks, pars, line_nums):
+        token = str(word or "").strip()
+        if not token:
+            continue
+        lines.setdefault((int(block), int(par), int(line_num)), []).append(token)
+        try:
+            conf_val = float(conf_raw)
+        except (TypeError, ValueError):
+            continue
+        if conf_val >= 0:
+            confs.append(conf_val)
+
+    ordered = [" ".join(lines[key]) for key in sorted(lines)]
+    text = canonicalize("\n".join(ordered))
+    confidence = round(sum(confs) / (len(confs) * 100.0), 4) if confs else 0.0
+    return text, max(0.0, min(1.0, confidence))
+
+
+def extract_pdf(
+    spec: SourceSpec,
+    body: bytes,
+    *,
+    pdf_backend: str = "auto",
+    ocr_fn: Optional[Callable[[Any], tuple[str, float]]] = None,
+    render_page_fn: Optional[Callable[[bytes, int], Any]] = None,
+) -> tuple[list[dict[str, Any]], str, list[str], int, dict[str, Any]]:
+    """Extract PDF page text natively via pypdf or pypdfium2, with page-level OCR fallback."""
+    if pdf_backend == "pypdf":
+        raw_pages = _extract_native_pages_pypdf(body)
+        backend_used = "pypdf"
+    elif pdf_backend == "pypdfium2":
+        raw_pages = _extract_native_pages_pypdfium2(body)
+        backend_used = "pypdfium2"
+    elif pdf_backend == "auto":
+        if PdfReader is not None:
+            try:
+                raw_pages = _extract_native_pages_pypdf(body)
+                backend_used = "pypdf"
+            except Exception:
+                if pdfium is None:
+                    raise
+                raw_pages = _extract_native_pages_pypdfium2(body)
+                backend_used = "pypdfium2"
+        elif pdfium is not None:
+            raw_pages = _extract_native_pages_pypdfium2(body)
+            backend_used = "pypdfium2"
+        else:
+            raise RuntimeError("pypdf or pypdfium2 is required for PDF extraction")
+    else:
+        raise ValueError(f"Unsupported pdf_backend: {pdf_backend}")
+
     warnings: list[str] = []
-    for number, page in enumerate(reader.pages, 1):
-        text = canonicalize(page.extract_text() or "")
-        if len(re.sub(r"\W+", "", text)) < 40:
-            warnings.append(f"page {number} has missing or unusable embedded text; OCR review required")
-        pages.append({"page": number, "text": text})
+    pages: list[dict[str, Any]] = []
+    ocr_pages: list[int] = []
+    low_confidence_pages: list[int] = []
+    failed_pages: list[int] = []
+    ocr_confidences: list[float] = []
+    render_page = render_page_fn or _render_pdf_page_image
+    run_ocr = ocr_fn or _run_tesseract_ocr
+
+    for page_item in raw_pages:
+        page_num = int(page_item["page"])
+        native_text = str(page_item.get("text") or "")
+        unusable, reason = is_unusable_page_text(native_text)
+        if not unusable:
+            pages.append({
+                "page": page_num,
+                "text": native_text,
+                "extraction_method": "native",
+                "ocr_applied": False,
+                "ocr_confidence": None,
+                "needs_manual_review": False,
+                "warning": None,
+            })
+            continue
+
+        ocr_pages.append(page_num)
+        try:
+            image = render_page(body, page_num)
+            ocr_text, confidence = run_ocr(image)
+            ocr_text = canonicalize(ocr_text)
+            ocr_still_unusable, ocr_reason = is_unusable_page_text(ocr_text)
+            ocr_confidences.append(confidence)
+            if ocr_still_unusable:
+                failed_pages.append(page_num)
+                msg = f"page {page_num} OCR produced unusable text ({ocr_reason}; native reason: {reason}); manual review required"
+                warnings.append(msg)
+                pages.append({
+                    "page": page_num,
+                    "text": ocr_text or native_text,
+                    "extraction_method": "ocr",
+                    "ocr_applied": True,
+                    "ocr_confidence": confidence,
+                    "needs_manual_review": True,
+                    "warning": msg,
+                })
+            elif confidence < OCR_MIN_CONFIDENCE:
+                low_confidence_pages.append(page_num)
+                msg = f"page {page_num} OCR confidence {confidence:.2f} below {OCR_MIN_CONFIDENCE:.2f}; manual review required"
+                warnings.append(msg)
+                pages.append({
+                    "page": page_num,
+                    "text": ocr_text,
+                    "extraction_method": "ocr",
+                    "ocr_applied": True,
+                    "ocr_confidence": confidence,
+                    "needs_manual_review": True,
+                    "warning": msg,
+                })
+            else:
+                pages.append({
+                    "page": page_num,
+                    "text": ocr_text,
+                    "extraction_method": "ocr",
+                    "ocr_applied": True,
+                    "ocr_confidence": confidence,
+                    "needs_manual_review": False,
+                    "warning": None,
+                })
+        except Exception as exc:  # noqa: BLE001
+            failed_pages.append(page_num)
+            msg = f"page {page_num} OCR failed ({exc}; native reason: {reason}); manual review required"
+            warnings.append(msg)
+            pages.append({
+                "page": page_num,
+                "text": native_text,
+                "extraction_method": "ocr_failed",
+                "ocr_applied": True,
+                "ocr_confidence": 0.0,
+                "needs_manual_review": True,
+                "warning": msg,
+            })
+
+    if not ocr_pages:
+        ocr_status = "native_complete"
+    elif failed_pages:
+        ocr_status = "ocr_failed"
+    elif low_confidence_pages:
+        ocr_status = "ocr_low_confidence"
+    else:
+        ocr_status = "ocr_applied"
+
+    needs_manual_review = ocr_status in {"ocr_low_confidence", "ocr_failed"}
+    avg_conf = round(sum(ocr_confidences) / len(ocr_confidences), 4) if ocr_confidences else None
     canonical = "\n\n".join(f"[Page {item['page']}]\n{item['text']}" for item in pages if item["text"])
-    status = "native_text" if not warnings else "native_text_with_ocr_gaps"
-    return pages, canonical, warnings, len(reader.pages)
+    ocr_meta = {
+        "backend": backend_used,
+        "ocr_status": ocr_status,
+        "needs_manual_review": needs_manual_review,
+        "ocr_pages": ocr_pages,
+        "low_confidence_pages": low_confidence_pages,
+        "failed_pages": failed_pages,
+        "average_ocr_confidence": avg_conf,
+    }
+    return pages, canonical, warnings, len(pages), ocr_meta
 
 
-def extract_html(spec: SourceSpec, body: bytes) -> tuple[list[dict[str, Any]], str, list[str], int]:
+def extract_html(spec: SourceSpec, body: bytes) -> tuple[list[dict[str, Any]], str, list[str], int, dict[str, Any]]:
     if BeautifulSoup is None:
         raise RuntimeError("beautifulsoup4 is required for HTML extraction")
     soup = BeautifulSoup(body, "html.parser")
@@ -253,94 +984,974 @@ def extract_html(spec: SourceSpec, body: bytes) -> tuple[list[dict[str, Any]], s
     lines: list[str] = []
     for element in root.find_all(["h1", "h2", "h3", "h4", "p", "li", "td", "th"]):
         value = " ".join(element.get_text(" ", strip=True).split())
-        if value and value not in lines:
+        if not value:
+            continue
+        if element.name in {"h1", "h2", "h3", "h4"}:
+            heading_marker = f"## {value}"
+            if heading_marker not in lines:
+                lines.append(heading_marker)
+        elif value not in lines:
             lines.append(value)
     if not lines:
         lines = [" ".join(root.get_text(" ", strip=True).split())]
     canonical = canonicalize("\n".join(lines))
-    return [{"page": None, "text": canonical}], canonical, [], 0
+    pages = [{"page": None, "text": canonical, "extraction_method": "html", "ocr_applied": False, "ocr_confidence": None, "needs_manual_review": False, "warning": None}]
+    ocr_meta = {"backend": "beautifulsoup4", "ocr_status": "not_required", "needs_manual_review": False, "ocr_pages": [], "low_confidence_pages": [], "failed_pages": [], "average_ocr_confidence": None}
+    return pages, canonical, [], 0, ocr_meta
 
 
-def metadata_for_line(line: str, current: dict[str, Optional[str]]) -> dict[str, Optional[str]]:
-    value = line.strip()
-    section = re.search(r"\b(?:section|sec\.?|s\.)\s*([0-9]{1,3}[A-Za-z]?)", value, re.I)
-    numbered = re.match(r"^([0-9]{1,3}[A-Za-z]?)\.\s+", value)
-    chapter = re.search(r"\bchapter\s+([0-9IVXLC]+)\b", value, re.I)
-    looks_heading = bool(section or numbered or chapter or (value.isupper() and 5 <= len(value) <= 180))
-    next_meta = dict(current)
-    if chapter:
-        next_meta["chapter_ref"] = f"Chapter {chapter.group(1)}"
-    if section:
-        next_meta["section_ref"] = f"Section {section.group(1)}"
-    elif numbered and looks_heading:
-        next_meta["section_ref"] = f"Section {numbered.group(1)}"
-    if looks_heading:
-        next_meta["heading"] = value[:240]
-    return next_meta
+def extract_markdown(spec: SourceSpec, text: str) -> tuple[list[dict[str, Any]], str, list[str], int, dict[str, Any]]:
+    canonical = canonicalize(text)
+    pages = [{"page": None, "text": canonical, "extraction_method": "markdown", "ocr_applied": False, "ocr_confidence": None, "needs_manual_review": False, "warning": None}]
+    ocr_meta = {"backend": "markdown", "ocr_status": "not_required", "needs_manual_review": False, "ocr_pages": [], "low_confidence_pages": [], "failed_pages": [], "average_ocr_confidence": None}
+    return pages, canonical, [], 0, ocr_meta
 
 
-def build_chunks(spec: SourceSpec, pages: list[dict[str, Any]], source_checksum: str) -> list[ChunkRecord]:
-    tokens: list[tuple[str, Optional[int], dict[str, Optional[str]]]] = []
-    current: dict[str, Optional[str]] = {"section_ref": None, "chapter_ref": None, "heading": None}
+def _normalize_indian_date(day_str: str, month_str: str, year_str: str) -> Optional[str]:
+    month = _MONTHS.get(month_str.strip().lower())
+    if not month:
+        return None
+    try:
+        return date(int(year_str), month, int(day_str)).isoformat()
+    except ValueError:
+        return None
+
+
+def _expand_provision_numbers(fragment: str) -> list[str]:
+    numbers: list[str] = []
+    cleaned = fragment.replace(" and ", ", ").replace("&", ",")
+    for part in cleaned.split(","):
+        token = part.strip().rstrip(".")
+        if not token:
+            continue
+        range_match = re.match(r"^(\d{1,3})\s*(?:to|-|–)\s*(\d{1,3})$", token, re.I)
+        if range_match:
+            start, end = int(range_match.group(1)), int(range_match.group(2))
+            if 0 < end - start <= 200:
+                numbers.extend(str(n) for n in range(start, end + 1))
+                continue
+        single_match = re.search(r"(\d{1,3}[A-Za-z]?)$", token)
+        if single_match:
+            numbers.append(single_match.group(1))
+    return list(dict.fromkeys(numbers))
+
+
+def parse_commencement_schedule(text: str) -> list[dict[str, Any]]:
+    """Extract section/rule commencement dates and notification numbers from Gazette text."""
+    canonical = canonicalize(text)
+    notif_match = re.search(r"\b((?:S\.O\.|G\.S\.R\.)\s*[0-9]+(?:\s*\(E\))?)", canonical)
+    notification_number = notif_match.group(1) if notif_match else None
+
+    schedule: list[dict[str, Any]] = []
+    clause_pattern = re.compile(
+        r"(?:(sections?|rules?)\s+([0-9A-Za-z,\s\-–toand()]+?))\s+"
+        r"(?:shall\s+come\s+into\s+force|comes?\s+into\s+force)\s+on\s+"
+        r"(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+)?([A-Za-z]+),?\s+(\d{4})",
+        re.I,
+    )
+    for match in clause_pattern.finditer(canonical):
+        kind_raw, numbers_raw, day_str, month_str, year_str = match.groups()
+        iso_date = _normalize_indian_date(day_str, month_str, year_str)
+        if not iso_date:
+            continue
+        prov_type = "rule" if kind_raw.lower().startswith("rule") else "section"
+        for number in _expand_provision_numbers(numbers_raw):
+            schedule.append({
+                "provision_type": prov_type,
+                "provision_number": number,
+                "effective_from": iso_date,
+                "commencement_notification": notification_number,
+            })
+    return schedule
+
+
+def resolve_provision_commencement(
+    spec: SourceSpec,
+    provision_type: str,
+    provision_number: str,
+    subsection_number: Optional[str] = None,
+    clause_number: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str], str, Optional[str]]:
+    """Resolve effective_from/to and commencement_status without inferring from publication_date."""
+    candidate_types = [provision_type]
+    if provision_type == "subsection":
+        candidate_types.append("section")
+    elif provision_type == "sub_rule":
+        candidate_types.append("rule")
+    elif provision_type == "clause":
+        candidate_types.extend(["subsection", "section", "rule"])
+
+    best: Optional[ProvisionOverride] = None
+    best_rank = -1
+    for override in spec.provision_overrides:
+        if override.provision_type not in candidate_types:
+            continue
+        if override.provision_number.casefold() != provision_number.casefold():
+            continue
+        if override.subsection_number is not None and override.subsection_number != subsection_number:
+            continue
+        if override.clause_number is not None and override.clause_number != clause_number:
+            continue
+        rank = 0
+        if override.clause_number is not None:
+            rank += 10
+        if override.subsection_number is not None:
+            rank += 4
+        if override.provision_type == provision_type:
+            rank += 2
+        if rank > best_rank:
+            best = override
+            best_rank = rank
+
+    if best is not None:
+        return (
+            best.effective_from,
+            best.effective_to,
+            best.commencement_status,
+            best.commencement_notification or spec.notification_number,
+        )
+
+    if spec.commencement_status == "partially_commenced":
+        default_unlisted = str(spec.metadata.get("unlisted_provisions_commencement_status") or "future_commencement")
+        return None, None, default_unlisted, None
+
+    return spec.effective_from, spec.effective_to, spec.commencement_status, spec.notification_number
+
+
+def _make_provision_key(
+    act_key: str,
+    provision_type: str,
+    provision_number: str,
+    subsection_number: Optional[str] = None,
+    clause_number: Optional[str] = None,
+) -> str:
+    return f"{act_key}:{provision_type}:{provision_number}:{subsection_number or ''}:{clause_number or ''}"
+
+
+def parse_legal_provisions(
+    spec: SourceSpec,
+    pages: list[dict[str, Any]],
+    *,
+    source_url: Optional[str] = None,
+) -> list[ProvisionRecord]:
+    """Parse statutory sections, rules, subsections, clauses, provisos, and explanations."""
+    if spec.document_type not in STATUTORY_DOCUMENT_TYPES:
+        return []
+
+    resolved_url = source_url or spec.canonical_url or spec.source_url
+    default_top_type = "rule" if spec.document_type in {"rule", "corrigendum"} else (
+        "direction" if spec.document_type == "direction" else "section"
+    )
+    default_sub_type = "sub_rule" if default_top_type == "rule" else "subsection"
+
+    chapter_re = re.compile(r"^(?:CHAPTER|PART)\s+([0-9IVXLC]+[A-Za-z]?)\b(.*)$", re.I)
+    schedule_re = re.compile(r"^(?:THE\s+)?(?:(FIRST|SECOND|THIRD|FOURTH|[0-9IVX]+)\s+)?SCHEDULE\b(.*)$", re.I)
+    amendment_line_re = re.compile(
+        r"^(?:[0-9]+\.\s+(?:Subs\.|Ins\.|Omitted|Added|Substituted|Inserted|The words|Words|Renumbered)|\[(?:Subs\.|Ins\.|Omitted))",
+        re.I,
+    )
+    top_dash_re = re.compile(
+        r"^(?:(?:Section|Rule)\s+)?([0-9]{1,3}[A-Za-z]?)\.\s+(.+?)\s*(?:\.—|\.—|—|―|\.-|:-)\s*(.*)$"
+    )
+    top_sub_re = re.compile(r"^(?:(?:Section|Rule)\s+)?([0-9]{1,3}[A-Za-z]?)\.\s+(\([0-9]+[A-Za-z]?\)\s+.*)$")
+    direction_re = re.compile(r"^\(([ivxlc]+)\)\s+(.+)$", re.I)
+    subsection_re = re.compile(r"^\(([0-9]{1,2}[A-Za-z]?)\)\s*(.*)$")
+    clause_re = re.compile(r"^\(([a-z]{1,3}|[ivxlc]{1,5})\)\s*(.*)$")
+    proviso_re = re.compile(r"^(Provided\s+(?:further\s+|also\s+)?that\b.*)$", re.I)
+    explanation_re = re.compile(r"^(Explanation(?:\s+[0-9]+)?(?:\s*\([^)]+\))?\.?(?:—|―|:|-|\s)+.*)$", re.I)
+    illustration_re = re.compile(r"^(Illustration(?:s)?\.?(?:—|―|:|-|\s)+.*)$", re.I)
+
+    drafts: list[dict[str, Any]] = []
+    current_chapter: Optional[str] = None
+    active_top: Optional[dict[str, Any]] = None
+    active_sub: Optional[dict[str, Any]] = None
+    active_block: Optional[str] = None  # "proviso" | "explanation" | "illustration" | None
+
+    def open_draft(
+        *,
+        provision_type: str,
+        provision_number: str,
+        subsection_number: Optional[str],
+        clause_number: Optional[str],
+        parent_key: Optional[str],
+        heading: Optional[str],
+        initial_text: str,
+        page_num: Optional[int],
+    ) -> dict[str, Any]:
+        pkey = _make_provision_key(spec.key, provision_type, provision_number, subsection_number, clause_number)
+        draft = {
+            "provision_key": pkey,
+            "provision_type": provision_type,
+            "provision_number": provision_number,
+            "subsection_number": subsection_number,
+            "clause_number": clause_number,
+            "parent_provision_key": parent_key,
+            "chapter_number": current_chapter,
+            "heading": heading[:240] if heading else None,
+            "lines": [initial_text] if initial_text else [],
+            "proviso_lines": [],
+            "explanation_lines": [],
+            "illustration_lines": [],
+            "amendment_lines": [],
+            "page_start": page_num,
+            "page_end": page_num,
+        }
+        drafts.append(draft)
+        return draft
+
+    def extend_page(draft: Optional[dict[str, Any]], page_num: Optional[int]) -> None:
+        if draft is None or page_num is None:
+            return
+        if draft["page_start"] is None:
+            draft["page_start"] = page_num
+        draft["page_end"] = page_num
+
+    def append_to_block(target: dict[str, Any], text_line: str, block_name: Optional[str]) -> None:
+        if block_name == "proviso":
+            target["proviso_lines"].append(text_line)
+        elif block_name == "explanation":
+            target["explanation_lines"].append(text_line)
+        elif block_name == "illustration":
+            target["illustration_lines"].append(text_line)
+        else:
+            target["lines"].append(text_line)
+
     for page in pages:
-        page_number = page.get("page")
+        page_num = page.get("page")
         for raw_line in str(page.get("text") or "").splitlines():
             line = raw_line.strip()
             if not line:
                 continue
-            current = metadata_for_line(line, current)
-            for token in re.findall(r"\S+", line):
-                tokens.append((token, page_number, dict(current)))
-    chunks: list[ChunkRecord] = []
-    if not tokens:
-        return chunks
-    size, overlap = 450, 60
-    start = 0
-    index = 0
-    while start < len(tokens):
-        end = min(len(tokens), start + size)
-        words = [item[0] for item in tokens[start:end]]
-        content = canonicalize(" ".join(words))
-        if content:
-            locations = [item for item in tokens[start:end] if item[1] is not None]
-            page_numbers = [item[1] for item in locations]
-            metas = [item[2] for item in tokens[start:end]]
-            section = next((item.get("section_ref") for item in reversed(metas) if item.get("section_ref")), None)
-            chapter = next((item.get("chapter_ref") for item in reversed(metas) if item.get("chapter_ref")), None)
-            heading = next((item.get("heading") for item in reversed(metas) if item.get("heading")), None)
-            content_hash = sha256_text(content)
-            raw_id = f"{spec.key}:{index}:{content_hash}"
-            chunk_id = f"zk_{hashlib.sha256(raw_id.encode('utf-8')).hexdigest()[:28]}"
-            chunks.append(ChunkRecord(
-                chunk_id=chunk_id,
-                chunk_index=index,
-                content=content,
-                content_hash=content_hash,
-                token_count=len(words),
-                section_ref=section,
-                chapter_ref=chapter,
-                heading=heading,
-                page_start=min(page_numbers) if page_numbers else None,
-                page_end=max(page_numbers) if page_numbers else None,
-                source_url=spec.source_url,
-                document_version=spec.version,
-                metadata={"source_checksum": source_checksum, "chunking_version": CHUNKING_VERSION},
-            ))
-            index += 1
-        if end >= len(tokens):
-            break
-        start = max(start + 1, end - overlap)
+
+            chap_match = chapter_re.match(line)
+            if chap_match:
+                suffix = chap_match.group(2).strip(" .—:-")
+                current_chapter = f"Chapter {chap_match.group(1)}" + (f" — {suffix}" if suffix else "")
+                active_block = None
+                continue
+
+            if amendment_line_re.match(line) and active_top is not None:
+                active_top["amendment_lines"].append(line)
+                extend_page(active_top, page_num)
+                continue
+
+            sched_match = schedule_re.match(line)
+            if sched_match and line.isupper():
+                sched_num = (sched_match.group(1) or "1").strip()
+                active_top = open_draft(
+                    provision_type="schedule",
+                    provision_number=sched_num,
+                    subsection_number=None,
+                    clause_number=None,
+                    parent_key=None,
+                    heading=line,
+                    initial_text=line,
+                    page_num=page_num,
+                )
+                active_sub = None
+                active_block = None
+                continue
+
+            dash_match = top_dash_re.match(line)
+            sub_head_match = top_sub_re.match(line) if not dash_match else None
+            dir_match = direction_re.match(line) if (not dash_match and not sub_head_match and spec.document_type == "direction") else None
+
+            if dash_match or sub_head_match or dir_match:
+                active_block = None
+                active_sub = None
+                if dash_match:
+                    p_num, heading, body_rest = dash_match.group(1), dash_match.group(2).strip(" ."), dash_match.group(3).strip()
+                    p_type = default_top_type
+                elif sub_head_match:
+                    p_num, heading, body_rest = sub_head_match.group(1), None, sub_head_match.group(2).strip()
+                    p_type = default_top_type
+                else:
+                    p_num, body_rest = dir_match.group(1), dir_match.group(2).strip()
+                    heading = body_rest[:120]
+                    p_type = "direction"
+
+                inline_sub = subsection_re.match(body_rest) if body_rest else None
+                active_top = open_draft(
+                    provision_type=p_type,
+                    provision_number=p_num,
+                    subsection_number=None,
+                    clause_number=None,
+                    parent_key=None,
+                    heading=heading,
+                    initial_text=f"{p_num}. {heading + '— ' if heading else ''}{body_rest}".strip(),
+                    page_num=page_num,
+                )
+                if inline_sub:
+                    sub_num, sub_rest = inline_sub.group(1), inline_sub.group(2).strip()
+                    active_sub = open_draft(
+                        provision_type=default_sub_type,
+                        provision_number=p_num,
+                        subsection_number=sub_num,
+                        clause_number=None,
+                        parent_key=active_top["provision_key"],
+                        heading=heading,
+                        initial_text=f"({sub_num}) {sub_rest}".strip(),
+                        page_num=page_num,
+                    )
+                continue
+
+            if active_top is None:
+                continue
+
+            extend_page(active_top, page_num)
+
+            prov_match = proviso_re.match(line)
+            if prov_match:
+                active_block = "proviso"
+                append_to_block(active_top, line, "proviso")
+                if active_sub is not None:
+                    extend_page(active_sub, page_num)
+                    append_to_block(active_sub, line, "proviso")
+                continue
+
+            expl_match = explanation_re.match(line)
+            if expl_match:
+                active_block = "explanation"
+                append_to_block(active_top, line, "explanation")
+                if active_sub is not None:
+                    extend_page(active_sub, page_num)
+                    append_to_block(active_sub, line, "explanation")
+                continue
+
+            ill_match = illustration_re.match(line)
+            if ill_match:
+                active_block = "illustration"
+                append_to_block(active_top, line, "illustration")
+                if active_sub is not None:
+                    extend_page(active_sub, page_num)
+                    append_to_block(active_sub, line, "illustration")
+                continue
+
+            sub_match = subsection_re.match(line)
+            if sub_match:
+                active_block = None
+                sub_num, sub_rest = sub_match.group(1), sub_match.group(2).strip()
+                active_top["lines"].append(line)
+                active_sub = open_draft(
+                    provision_type=default_sub_type,
+                    provision_number=active_top["provision_number"],
+                    subsection_number=sub_num,
+                    clause_number=None,
+                    parent_key=active_top["provision_key"],
+                    heading=active_top["heading"],
+                    initial_text=f"({sub_num}) {sub_rest}".strip(),
+                    page_num=page_num,
+                )
+                continue
+
+            clause_match = clause_re.match(line)
+            if clause_match and active_block is None:
+                c_num, c_rest = clause_match.group(1), clause_match.group(2).strip()
+                append_to_block(active_top, line, None)
+                if active_sub is not None:
+                    extend_page(active_sub, page_num)
+                    append_to_block(active_sub, line, None)
+                    open_draft(
+                        provision_type="clause",
+                        provision_number=active_top["provision_number"],
+                        subsection_number=active_sub["subsection_number"],
+                        clause_number=c_num,
+                        parent_key=active_sub["provision_key"],
+                        heading=active_top["heading"],
+                        initial_text=f"({c_num}) {c_rest}".strip(),
+                        page_num=page_num,
+                    )
+                else:
+                    open_draft(
+                        provision_type="clause",
+                        provision_number=active_top["provision_number"],
+                        subsection_number=None,
+                        clause_number=c_num,
+                        parent_key=active_top["provision_key"],
+                        heading=active_top["heading"],
+                        initial_text=f"({c_num}) {c_rest}".strip(),
+                        page_num=page_num,
+                    )
+                continue
+
+            append_to_block(active_top, line, active_block)
+            if active_sub is not None:
+                extend_page(active_sub, page_num)
+                append_to_block(active_sub, line, active_block)
+
+    records: list[ProvisionRecord] = []
+    seen_keys: dict[str, int] = {}
+    for draft in drafts:
+        pkey = draft["provision_key"]
+        if pkey in seen_keys:
+            seen_keys[pkey] += 1
+            pkey = f"{pkey}#dup{seen_keys[pkey]}"
+        else:
+            seen_keys[pkey] = 1
+
+        provision_text = canonicalize("\n".join(draft["lines"])) or (draft["heading"] or draft["provision_number"])
+        proviso_text = canonicalize("\n".join(draft["proviso_lines"])) or None
+        explanation_text = canonicalize("\n".join(draft["explanation_lines"])) or None
+        illustration_text = canonicalize("\n".join(draft["illustration_lines"])) or None
+        amendment_notes = canonicalize("\n".join(draft["amendment_lines"])) or None
+
+        eff_from, eff_to, comm_status, comm_notif = resolve_provision_commencement(
+            spec,
+            draft["provision_type"],
+            draft["provision_number"],
+            draft["subsection_number"],
+            draft["clause_number"],
+        )
+
+        hash_payload = json.dumps(
+            {
+                "act_key": spec.key,
+                "provision_type": draft["provision_type"],
+                "provision_number": draft["provision_number"],
+                "subsection_number": draft["subsection_number"],
+                "clause_number": draft["clause_number"],
+                "heading": draft["heading"],
+                "provision_text": provision_text,
+                "proviso_text": proviso_text,
+                "explanation_text": explanation_text,
+                "illustration_text": illustration_text,
+                "effective_from": eff_from,
+                "effective_to": eff_to,
+                "commencement_status": comm_status,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        records.append(ProvisionRecord(
+            provision_key=pkey,
+            act_key=spec.key,
+            provision_type=draft["provision_type"],
+            provision_number=draft["provision_number"],
+            subsection_number=draft["subsection_number"],
+            clause_number=draft["clause_number"],
+            parent_provision_key=draft["parent_provision_key"],
+            chapter_number=draft["chapter_number"],
+            heading=draft["heading"],
+            provision_text=provision_text,
+            proviso_text=proviso_text,
+            explanation_text=explanation_text,
+            illustration_text=illustration_text,
+            amendment_notes=amendment_notes,
+            jurisdiction=spec.jurisdiction,
+            source_url=resolved_url,
+            page_start=draft["page_start"],
+            page_end=draft["page_end"],
+            publication_date=spec.publication_date,
+            effective_from=eff_from,
+            effective_to=eff_to,
+            commencement_status=comm_status,
+            commencement_notification=comm_notif,
+            version=spec.version or "1",
+            content_hash=sha256_text(hash_payload),
+            metadata={
+                "has_proviso": bool(proviso_text),
+                "has_explanation": bool(explanation_text),
+                "has_illustration": bool(illustration_text),
+                "source_tier": spec.source_tier,
+                "audience_scope": spec.audience_scope,
+            },
+        ))
+    return records
+
+
+def _word_count(text: str) -> int:
+    return len(re.findall(r"\S+", text))
+
+
+def _split_oversized_text(text: str, max_tokens: int = MAX_CHUNK_TOKENS, overlap: int = OVERLAP_TOKENS) -> list[str]:
+    words = re.findall(r"\S+", text)
+    if len(words) <= max_tokens:
+        return [canonicalize(text)] if text.strip() else []
+    sentences = [seg.strip() for seg in re.split(r"(?<=[.;?!])\s+", text.strip()) if seg.strip()]
+    if len(sentences) <= 1:
+        segments: list[str] = []
+        start = 0
+        while start < len(words):
+            end = min(len(words), start + max_tokens)
+            segments.append(canonicalize(" ".join(words[start:end])))
+            if end >= len(words):
+                break
+            start = max(start + 1, end - overlap)
+        return segments
+
+    chunks: list[str] = []
+    current: list[str] = []
+    current_words = 0
+    for sentence in sentences:
+        s_words = _word_count(sentence)
+        if s_words > max_tokens:
+            if current:
+                chunks.append(canonicalize(" ".join(current)))
+                current = []
+                current_words = 0
+            chunks.extend(_split_oversized_text(sentence, max_tokens=max_tokens, overlap=overlap))
+            continue
+        if current and current_words + s_words > max_tokens:
+            joined = canonicalize(" ".join(current))
+            chunks.append(joined)
+            tail_words = re.findall(r"\S+", joined)[-overlap:] if overlap > 0 else []
+            current = [" ".join(tail_words), sentence] if tail_words else [sentence]
+            current_words = _word_count(" ".join(current))
+        else:
+            current.append(sentence)
+            current_words += s_words
+    if current:
+        chunks.append(canonicalize(" ".join(current)))
     return chunks
 
 
-def verify_source(spec: SourceSpec, body: bytes, content_type: str, extracted: str) -> tuple[str, list[str]]:
+def _page_ocr_stats(pages: list[dict[str, Any]], page_start: Optional[int], page_end: Optional[int], default_review: bool) -> tuple[Optional[float], bool]:
+    matching = [
+        p for p in pages
+        if p.get("page") is not None
+        and page_start is not None
+        and page_end is not None
+        and page_start <= int(p["page"]) <= page_end
+    ]
+    if not matching:
+        return None, default_review
+    ocr_confs = [float(p["ocr_confidence"]) for p in matching if p.get("ocr_applied") and p.get("ocr_confidence") is not None]
+    needs_review = default_review or any(bool(p.get("needs_manual_review")) for p in matching)
+    return (min(ocr_confs) if ocr_confs else None), needs_review
+
+
+def _format_ref(provision_type: str, number: str) -> str:
+    label_map = {
+        "section": "Section",
+        "subsection": "Section",
+        "clause": "Section",
+        "rule": "Rule",
+        "sub_rule": "Rule",
+        "schedule": "Schedule",
+        "direction": "Direction",
+        "article": "Article",
+        "order": "Order",
+    }
+    return f"{label_map.get(provision_type, provision_type.title())} {number}"
+
+
+def _build_chunk_record(
+    spec: SourceSpec,
+    *,
+    index: int,
+    content: str,
+    source_checksum: str,
+    section_ref: Optional[str],
+    subsection_ref: Optional[str],
+    clause_ref: Optional[str],
+    chapter_ref: Optional[str],
+    heading: Optional[str],
+    page_start: Optional[int],
+    page_end: Optional[int],
+    provision_key: Optional[str],
+    has_proviso: bool,
+    has_explanation: bool,
+    ocr_confidence: Optional[float],
+    needs_manual_review: bool,
+    effective_from: Optional[str],
+    effective_to: Optional[str],
+    commencement_status: str,
+    source_url: str,
+) -> ChunkRecord:
+    clean_content = canonicalize(content)
+    content_hash = sha256_text(clean_content)
+    raw_id = f"{spec.key}:{CHUNKING_VERSION}:{provision_key or index}:{index}:{content_hash}"
+    chunk_id = f"zk_{hashlib.sha256(raw_id.encode('utf-8')).hexdigest()[:28]}"
+    return ChunkRecord(
+        chunk_id=chunk_id,
+        chunk_index=index,
+        content=clean_content,
+        content_hash=content_hash,
+        token_count=_word_count(clean_content),
+        section_ref=section_ref,
+        subsection_ref=subsection_ref,
+        clause_ref=clause_ref,
+        chapter_ref=chapter_ref,
+        heading=heading,
+        page_start=page_start,
+        page_end=page_end,
+        source_url=source_url,
+        document_version=spec.version,
+        provision_key=provision_key,
+        has_proviso=has_proviso,
+        has_explanation=has_explanation,
+        ocr_confidence=ocr_confidence,
+        needs_manual_review=needs_manual_review,
+        metadata={
+            "source_checksum": source_checksum,
+            "chunking_version": CHUNKING_VERSION,
+            "source_tier": spec.source_tier,
+            "audience_scope": spec.audience_scope,
+            "effective_from": effective_from,
+            "effective_to": effective_to,
+            "commencement_status": commencement_status,
+            "provision_key": provision_key,
+        },
+    )
+
+
+def _assemble_provision_units(root: ProvisionRecord, children: list[ProvisionRecord]) -> list[dict[str, Any]]:
+    units: list[dict[str, Any]] = []
+    if not children:
+        parts = [root.provision_text]
+        if root.proviso_text:
+            parts.append(root.proviso_text)
+        if root.explanation_text:
+            parts.append(root.explanation_text)
+        if root.illustration_text:
+            parts.append(root.illustration_text)
+        units.append({
+            "text": "\n".join(parts),
+            "provision_key": root.provision_key,
+            "subsection_ref": None,
+            "clause_ref": None,
+            "has_proviso": bool(root.proviso_text),
+            "has_explanation": bool(root.explanation_text),
+            "page_start": root.page_start,
+            "page_end": root.page_end,
+            "effective_from": root.effective_from,
+            "effective_to": root.effective_to,
+            "commencement_status": root.commencement_status,
+        })
+        return units
+
+    first_child_marker = children[0].provision_text.splitlines()[0].strip() if children[0].provision_text else ""
+    preamble_lines: list[str] = []
+    for line in root.provision_text.splitlines():
+        if first_child_marker and line.strip() == first_child_marker:
+            break
+        preamble_lines.append(line)
+    preamble = "\n".join(preamble_lines).strip()
+    if preamble and not children[0].provision_text.startswith(preamble):
+        units.append({
+            "text": preamble,
+            "provision_key": root.provision_key,
+            "subsection_ref": None,
+            "clause_ref": None,
+            "has_proviso": False,
+            "has_explanation": False,
+            "page_start": root.page_start,
+            "page_end": children[0].page_start or root.page_start,
+            "effective_from": root.effective_from,
+            "effective_to": root.effective_to,
+            "commencement_status": root.commencement_status,
+        })
+
+    for child in children:
+        parts = [child.provision_text]
+        if child.proviso_text:
+            parts.append(child.proviso_text)
+        if child.explanation_text:
+            parts.append(child.explanation_text)
+        if child.illustration_text:
+            parts.append(child.illustration_text)
+        units.append({
+            "text": "\n".join(parts),
+            "provision_key": child.provision_key,
+            "subsection_ref": f"({child.subsection_number})" if child.subsection_number else None,
+            "clause_ref": f"({child.clause_number})" if child.clause_number else None,
+            "has_proviso": bool(child.proviso_text),
+            "has_explanation": bool(child.explanation_text),
+            "page_start": child.page_start,
+            "page_end": child.page_end,
+            "effective_from": child.effective_from,
+            "effective_to": child.effective_to,
+            "commencement_status": child.commencement_status,
+        })
+    return units
+
+
+def build_chunks(
+    spec: SourceSpec,
+    pages: list[dict[str, Any]],
+    source_checksum: str,
+    provisions: Optional[list[ProvisionRecord]] = None,
+    ocr_meta: Optional[dict[str, Any]] = None,
+) -> list[ChunkRecord]:
+    """Build legal-aware chunks keeping complete sections/provisos/explanations intact."""
+    resolved_url = spec.canonical_url or spec.source_url
+    default_review = bool((ocr_meta or {}).get("needs_manual_review")) or spec.review_status == "needs_manual_review"
+    chunks: list[ChunkRecord] = []
+    index = 0
+
+    if provisions:
+        top_roots = [p for p in provisions if p.parent_provision_key is None]
+        children_by_parent: dict[str, list[ProvisionRecord]] = {}
+        for item in provisions:
+            if item.parent_provision_key:
+                children_by_parent.setdefault(item.parent_provision_key, []).append(item)
+
+        for root in top_roots:
+            children = children_by_parent.get(root.provision_key, [])
+            section_ref = _format_ref(root.provision_type, root.provision_number)
+            full_parts = [root.provision_text]
+            if root.proviso_text and not children:
+                full_parts.append(root.proviso_text)
+            if root.explanation_text and not children:
+                full_parts.append(root.explanation_text)
+            if root.illustration_text and not children:
+                full_parts.append(root.illustration_text)
+            # If children exist, check whether root.provision_text already includes them or root proviso/explanation holds extra text
+            if children:
+                child_provisos = "\n".join(c.proviso_text for c in children if c.proviso_text)
+                child_explanations = "\n".join(c.explanation_text for c in children if c.explanation_text)
+                if root.proviso_text and root.proviso_text not in child_provisos:
+                    full_parts.append(root.proviso_text)
+                if root.explanation_text and root.explanation_text not in child_explanations:
+                    full_parts.append(root.explanation_text)
+                if root.illustration_text:
+                    full_parts.append(root.illustration_text)
+
+            combined_text = canonicalize("\n".join(full_parts))
+            ocr_conf, needs_review = _page_ocr_stats(pages, root.page_start, root.page_end, default_review)
+            if _word_count(combined_text) <= MAX_CHUNK_TOKENS:
+                chunks.append(_build_chunk_record(
+                    spec,
+                    index=index,
+                    content=combined_text,
+                    source_checksum=source_checksum,
+                    section_ref=section_ref,
+                    subsection_ref=None,
+                    clause_ref=None,
+                    chapter_ref=root.chapter_number,
+                    heading=root.heading,
+                    page_start=root.page_start,
+                    page_end=root.page_end,
+                    provision_key=root.provision_key,
+                    has_proviso=bool(root.proviso_text or any(c.proviso_text for c in children)),
+                    has_explanation=bool(root.explanation_text or any(c.explanation_text for c in children)),
+                    ocr_confidence=ocr_conf,
+                    needs_manual_review=needs_review,
+                    effective_from=root.effective_from,
+                    effective_to=root.effective_to,
+                    commencement_status=root.commencement_status,
+                    source_url=resolved_url,
+                ))
+                index += 1
+                continue
+
+            # Split oversized section cleanly at subsection/proviso/explanation unit boundaries
+            units = _assemble_provision_units(root, children)
+            prefix = f"[{spec.short_title or spec.title} | {section_ref}" + (f": {root.heading}" if root.heading else "") + "]"
+            packed_texts: list[str] = []
+            packed_units: list[dict[str, Any]] = []
+
+            def flush_pack() -> None:
+                nonlocal index
+                if not packed_units:
+                    return
+                body_text = "\n".join(packed_texts)
+                p_starts = [u["page_start"] for u in packed_units if u["page_start"] is not None]
+                p_ends = [u["page_end"] for u in packed_units if u["page_end"] is not None]
+                p_start = min(p_starts) if p_starts else root.page_start
+                p_end = max(p_ends) if p_ends else root.page_end
+                u_ocr_conf, u_review = _page_ocr_stats(pages, p_start, p_end, default_review)
+                sub_refs = [u["subsection_ref"] for u in packed_units if u["subsection_ref"]]
+                clause_refs = [u["clause_ref"] for u in packed_units if u["clause_ref"]]
+                chunks.append(_build_chunk_record(
+                    spec,
+                    index=index,
+                    content=f"{prefix}\n{body_text}",
+                    source_checksum=source_checksum,
+                    section_ref=section_ref,
+                    subsection_ref=sub_refs[-1] if len(sub_refs) == 1 else (", ".join(sub_refs) if sub_refs else None),
+                    clause_ref=clause_refs[-1] if len(clause_refs) == 1 else None,
+                    chapter_ref=root.chapter_number,
+                    heading=root.heading,
+                    page_start=p_start,
+                    page_end=p_end,
+                    provision_key=packed_units[0]["provision_key"] if len(packed_units) == 1 else root.provision_key,
+                    has_proviso=any(u["has_proviso"] for u in packed_units),
+                    has_explanation=any(u["has_explanation"] for u in packed_units),
+                    ocr_confidence=u_ocr_conf,
+                    needs_manual_review=u_review,
+                    effective_from=packed_units[0]["effective_from"],
+                    effective_to=packed_units[0]["effective_to"],
+                    commencement_status=packed_units[0]["commencement_status"],
+                    source_url=resolved_url,
+                ))
+                index += 1
+                packed_texts.clear()
+                packed_units.clear()
+
+            for unit in units:
+                unit_words = _word_count(unit["text"])
+                if unit_words > MAX_CHUNK_TOKENS:
+                    flush_pack()
+                    for seg in _split_oversized_text(unit["text"], max_tokens=MAX_CHUNK_TOKENS - 20, overlap=OVERLAP_TOKENS):
+                        u_ocr_conf, u_review = _page_ocr_stats(pages, unit["page_start"], unit["page_end"], default_review)
+                        chunks.append(_build_chunk_record(
+                            spec,
+                            index=index,
+                            content=f"{prefix}\n{seg}",
+                            source_checksum=source_checksum,
+                            section_ref=section_ref,
+                            subsection_ref=unit["subsection_ref"],
+                            clause_ref=unit["clause_ref"],
+                            chapter_ref=root.chapter_number,
+                            heading=root.heading,
+                            page_start=unit["page_start"],
+                            page_end=unit["page_end"],
+                            provision_key=unit["provision_key"],
+                            has_proviso=unit["has_proviso"] and ("provided" in seg.casefold()),
+                            has_explanation=unit["has_explanation"] and ("explanation" in seg.casefold()),
+                            ocr_confidence=u_ocr_conf,
+                            needs_manual_review=u_review,
+                            effective_from=unit["effective_from"],
+                            effective_to=unit["effective_to"],
+                            commencement_status=unit["commencement_status"],
+                            source_url=resolved_url,
+                        ))
+                        index += 1
+                    continue
+
+                current_words = _word_count("\n".join(packed_texts))
+                if packed_units and current_words + unit_words + _word_count(prefix) > MAX_CHUNK_TOKENS:
+                    flush_pack()
+                packed_texts.append(unit["text"])
+                packed_units.append(unit)
+            flush_pack()
+        return chunks
+
+    # Non-statutory fallback: structural heading / paragraph chunking preserving page markers
+    blocks: list[dict[str, Any]] = []
+    current_heading: Optional[str] = None
+    current_section: Optional[str] = None
+    for page in pages:
+        page_num = page.get("page")
+        text = str(page.get("text") or "")
+        for raw_para in re.split(r"\n{2,}", text):
+            para = raw_para.strip()
+            if not para:
+                continue
+            lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
+            first = lines[0]
+            if first.startswith("#"):
+                current_heading = first.lstrip("#").strip()[:240]
+            elif re.match(r"^(?:Q\d*[.:]|Question\b)", first, re.I):
+                current_heading = first[:240]
+            sec_match = re.search(r"\b(?:section|sec\.?|rule)\s*([0-9]{1,3}[A-Za-z]?)\b", first, re.I)
+            if sec_match:
+                current_section = f"Section {sec_match.group(1)}"
+            blocks.append({
+                "text": "\n".join(lines),
+                "heading": current_heading,
+                "section_ref": current_section,
+                "page": page_num,
+            })
+
+    if not blocks:
+        return chunks
+
+    buf: list[dict[str, Any]] = []
+    buf_words = 0
+
+    def flush_blocks() -> None:
+        nonlocal index, buf_words
+        if not buf:
+            return
+        content = canonicalize("\n\n".join(item["text"] for item in buf))
+        p_nums = [int(item["page"]) for item in buf if item["page"] is not None]
+        p_start = min(p_nums) if p_nums else None
+        p_end = max(p_nums) if p_nums else None
+        ocr_conf, needs_review = _page_ocr_stats(pages, p_start, p_end, default_review)
+        heading = next((item["heading"] for item in reversed(buf) if item["heading"]), None)
+        section_ref = next((item["section_ref"] for item in reversed(buf) if item["section_ref"]), None)
+        chunks.append(_build_chunk_record(
+            spec,
+            index=index,
+            content=content,
+            source_checksum=source_checksum,
+            section_ref=section_ref,
+            subsection_ref=None,
+            clause_ref=None,
+            chapter_ref=None,
+            heading=heading,
+            page_start=p_start,
+            page_end=p_end,
+            provision_key=None,
+            has_proviso=bool(re.search(r"\bprovided\s+that\b", content, re.I)),
+            has_explanation=bool(re.search(r"\bexplanation\b", content, re.I)),
+            ocr_confidence=ocr_conf,
+            needs_manual_review=needs_review,
+            effective_from=spec.effective_from,
+            effective_to=spec.effective_to,
+            commencement_status=spec.commencement_status,
+            source_url=resolved_url,
+        ))
+        index += 1
+        buf.clear()
+        buf_words = 0
+
+    for block in blocks:
+        b_words = _word_count(block["text"])
+        if b_words > MAX_CHUNK_TOKENS:
+            flush_blocks()
+            ocr_conf, needs_review = _page_ocr_stats(pages, block["page"], block["page"], default_review)
+            for seg in _split_oversized_text(block["text"], max_tokens=TARGET_CHUNK_TOKENS, overlap=OVERLAP_TOKENS):
+                chunks.append(_build_chunk_record(
+                    spec,
+                    index=index,
+                    content=seg,
+                    source_checksum=source_checksum,
+                    section_ref=block["section_ref"],
+                    subsection_ref=None,
+                    clause_ref=None,
+                    chapter_ref=None,
+                    heading=block["heading"],
+                    page_start=block["page"],
+                    page_end=block["page"],
+                    provision_key=None,
+                    has_proviso=bool(re.search(r"\bprovided\s+that\b", seg, re.I)),
+                    has_explanation=bool(re.search(r"\bexplanation\b", seg, re.I)),
+                    ocr_confidence=ocr_conf,
+                    needs_manual_review=needs_review,
+                    effective_from=spec.effective_from,
+                    effective_to=spec.effective_to,
+                    commencement_status=spec.commencement_status,
+                    source_url=resolved_url,
+                ))
+                index += 1
+            continue
+
+        heading_changed = bool(buf and block["heading"] and buf[-1]["heading"] and block["heading"] != buf[-1]["heading"])
+        if buf and ((buf_words + b_words > TARGET_CHUNK_TOKENS) or (heading_changed and buf_words >= 120)):
+            flush_blocks()
+        buf.append(block)
+        buf_words += b_words
+    flush_blocks()
+    return chunks
+
+
+def verify_source(
+    spec: SourceSpec,
+    body: bytes,
+    content_type: str,
+    extracted: str,
+    *,
+    ocr_meta: Optional[dict[str, Any]] = None,
+) -> tuple[str, str, list[str]]:
+    """Verify downloaded content signature, expected terms, and OCR safety status."""
     haystack = extracted.casefold()
     missing = [term for term in spec.expected_terms if term.casefold() not in haystack]
-    if spec.kind == "pdf" and not looks_like_pdf(body, content_type):
-        return "blocked", ["download did not have a PDF signature/content type"]
+    if spec.source_kind == "pdf" and not looks_like_pdf(body, content_type):
+        return "blocked", "needs_manual_review", ["download did not have a PDF signature/content type"]
+    if ocr_meta and ocr_meta.get("needs_manual_review"):
+        reason = ocr_meta.get("ocr_status") or "ocr_low_confidence"
+        warnings = [f"OCR requires manual review ({reason}) before statutory indexing"]
+        if missing:
+            warnings.extend(f"expected verification term not found: {term}" for term in missing)
+        return "needs_review", "needs_manual_review", warnings
     if missing:
-        return "needs_review", [f"expected verification term not found: {term}" for term in missing]
-    return "verified_official", []
+        return "needs_review", "needs_manual_review", [f"expected verification term not found: {term}" for term in missing]
+    if spec.source_tier == "internal_guidance" or spec.source_kind == "markdown":
+        return "verified_internal", spec.review_status, []
+    return "verified_official", spec.review_status, []
 
 
 @dataclass(frozen=True)
@@ -545,7 +2156,7 @@ def embedding_batches(chunks: list[ChunkRecord], config: EmbeddingConfig, input_
             for item, vector in zip(batch, vectors):
                 item.embedding = vector
                 item.embedding_model = config.model
-        except Exception as exc:  # noqa: BLE001 - manifest must preserve the blocker
+        except Exception as exc:  # noqa: BLE001 - manifest preserves the exact failure
             warnings.append(f"{config.provider} embedding batch {start // config.batch_size + 1} failed: {exc}")
             return None, warnings
     return config.model, warnings
@@ -553,6 +2164,11 @@ def embedding_batches(chunks: list[ChunkRecord], config: EmbeddingConfig, input_
 
 def rest_json(method: str, url: str, service_key: str, payload: Any, query: str = "") -> Any:
     body = None if method.upper() in {"GET", "HEAD"} or payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    prefer = "return=representation"
+    if method.upper() == "POST":
+        prefer = "resolution=merge-duplicates,return=representation"
+    elif method.upper() == "PATCH":
+        prefer = "return=representation"
     request = Request(
         f"{url.rstrip('/')}{query}",
         data=body,
@@ -561,7 +2177,7 @@ def rest_json(method: str, url: str, service_key: str, payload: Any, query: str 
             "Accept": "application/json",
             "apikey": service_key,
             "Authorization": f"Bearer {service_key}",
-            "Prefer": "resolution=merge-duplicates,return=representation" if method.upper() != "GET" else "return=representation",
+            "Prefer": prefer,
         },
         method=method,
     )
@@ -582,80 +2198,417 @@ def vector_dimension(value: Any) -> Optional[int]:
     return None
 
 
-def index_document(spec: SourceSpec, document: dict[str, Any], chunks: list[ChunkRecord], supabase_url: str, service_key: str, config: EmbeddingConfig) -> tuple[bool, str]:
+def is_indexable_entry(entry: dict[str, Any]) -> tuple[bool, Optional[str]]:
+    if entry.get("verification_status") not in {"verified_official", "verified_internal"}:
+        return False, f"verification_status={entry.get('verification_status')}"
+    if entry.get("review_status") in {"needs_manual_review", "deprecated"}:
+        return False, f"review_status={entry.get('review_status')}"
+    if entry.get("needs_manual_review"):
+        return False, "needs_manual_review=true"
+    ocr_status = entry.get("ocr_status") or "not_required"
+    if ocr_status in {"ocr_low_confidence", "ocr_failed"}:
+        return False, f"ocr_status={ocr_status}"
+    return True, None
+
+
+def build_document_row(spec: SourceSpec, entry: dict[str, Any]) -> dict[str, Any]:
+    final_url = canonicalize_url(entry.get("source_url_final") or spec.source_url)
+    metadata = {
+        **(spec.metadata or {}),
+        **(entry.get("metadata") or {}),
+        "canonical_url": spec.canonical_url or final_url,
+        "supersedes": spec.supersedes,
+        "freshness": entry.get("freshness"),
+        "commencement_schedule": entry.get("commencement_schedule", []),
+    }
+    return {
+        "canonical_key": spec.key,
+        "title": spec.title,
+        "short_title": spec.short_title,
+        "source_url": final_url,
+        "publisher": spec.publisher,
+        "authority_name": spec.authority_name,
+        "document_type": spec.document_type,
+        "source_tier": spec.source_tier,
+        "jurisdiction": spec.jurisdiction,
+        "territorial_scope": spec.territorial_scope,
+        "language": spec.language,
+        "version": spec.version,
+        "act_number": spec.act_number,
+        "notification_number": spec.notification_number,
+        "enactment_date": spec.enactment_date,
+        "publication_date": spec.publication_date,
+        "effective_from": spec.effective_from,
+        "effective_to": spec.effective_to,
+        "commencement_status": spec.commencement_status,
+        "audience_scope": spec.audience_scope,
+        "retrieval_date": entry.get("retrieval_date") or RETRIEVAL_DATE,
+        "last_verified_at": f"{entry.get('retrieval_date') or RETRIEVAL_DATE}T00:00:00Z",
+        "file_checksum": entry.get("file_checksum"),
+        "source_checksum": entry.get("source_checksum", entry.get("file_checksum")),
+        "verification_status": entry["verification_status"],
+        "review_status": entry.get("review_status", spec.review_status),
+        "ocr_status": entry.get("ocr_status", "not_required"),
+        "ingestion_status": "extracted",
+        "extraction_status": entry.get("extraction_status"),
+        "page_count": entry.get("page_count"),
+        "supersedes_document_key": spec.supersedes[0] if spec.supersedes else None,
+        "related_document_keys": spec.related_documents,
+        "is_active": spec.commencement_status not in {"superseded", "repealed"} and spec.review_status != "deprecated",
+        "extracted_text": None,
+        "metadata": metadata,
+    }
+
+
+def _provision_identity_tuple(row: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
+    return (
+        str(row.get("act_key") or ""),
+        str(row.get("provision_type") or ""),
+        str(row.get("provision_number") or ""),
+        str(row.get("subsection_number") or ""),
+        str(row.get("clause_number") or ""),
+        str(row.get("content_hash") or ""),
+    )
+
+
+def _provision_db_payload(prov: ProvisionRecord, document_id: str, parent_id: Optional[str]) -> dict[str, Any]:
+    return {
+        "document_id": document_id,
+        "act_key": prov.act_key,
+        "provision_type": prov.provision_type,
+        "provision_number": prov.provision_number,
+        "subsection_number": prov.subsection_number,
+        "clause_number": prov.clause_number,
+        "parent_provision_id": parent_id,
+        "chapter_number": prov.chapter_number,
+        "heading": prov.heading,
+        "provision_text": prov.provision_text,
+        "proviso_text": prov.proviso_text,
+        "explanation_text": prov.explanation_text,
+        "illustration_text": prov.illustration_text,
+        "amendment_notes": prov.amendment_notes,
+        "jurisdiction": prov.jurisdiction,
+        "source_url": prov.source_url,
+        "page_start": prov.page_start,
+        "page_end": prov.page_end,
+        "publication_date": prov.publication_date,
+        "effective_from": prov.effective_from,
+        "effective_to": prov.effective_to,
+        "commencement_status": prov.commencement_status,
+        "commencement_notification": prov.commencement_notification,
+        "version": prov.version,
+        "content_hash": prov.content_hash,
+        "metadata": {**prov.metadata, "provision_ref_key": prov.provision_key},
+    }
+
+
+def upsert_provisions(
+    provisions: list[ProvisionRecord],
+    document_id: str,
+    supabase_url: str,
+    service_key: str,
+    *,
+    rest_fn: Callable[..., Any] = rest_json,
+) -> dict[str, str]:
+    """Idempotently upsert parent then child legal_provisions and return provision_key -> id."""
+    if not provisions:
+        return {}
+    existing_rows = rest_fn(
+        "GET",
+        f"{supabase_url}/rest/v1/legal_provisions",
+        service_key,
+        None,
+        f"?select=id,act_key,provision_type,provision_number,subsection_number,clause_number,content_hash&document_id=eq.{document_id}",
+    ) or []
+    existing_map: dict[tuple[str, str, str, str, str, str], str] = {
+        _provision_identity_tuple(row): row["id"]
+        for row in existing_rows
+        if isinstance(row, dict) and row.get("id")
+    }
+
+    key_to_id: dict[str, str] = {}
+    parents = [p for p in provisions if p.parent_provision_key is None]
+    mid_level = [p for p in provisions if p.parent_provision_key is not None and p.provision_type != "clause"]
+    clauses = [p for p in provisions if p.parent_provision_key is not None and p.provision_type == "clause"]
+
+    for batch_group in (parents, mid_level, clauses):
+        to_insert: list[tuple[ProvisionRecord, dict[str, Any]]] = []
+        for prov in batch_group:
+            parent_id = key_to_id.get(prov.parent_provision_key) if prov.parent_provision_key else None
+            payload = _provision_db_payload(prov, document_id, parent_id)
+            ident = _provision_identity_tuple(payload)
+            if ident in existing_map:
+                existing_id = existing_map[ident]
+                key_to_id[prov.provision_key] = existing_id
+                rest_fn(
+                    "PATCH",
+                    f"{supabase_url}/rest/v1/legal_provisions",
+                    service_key,
+                    {
+                        "parent_provision_id": parent_id,
+                        "effective_from": prov.effective_from,
+                        "effective_to": prov.effective_to,
+                        "commencement_status": prov.commencement_status,
+                        "commencement_notification": prov.commencement_notification,
+                        "metadata": payload["metadata"],
+                    },
+                    f"?id=eq.{existing_id}",
+                )
+            else:
+                to_insert.append((prov, payload))
+
+        for start in range(0, len(to_insert), 100):
+            slice_items = to_insert[start:start + 100]
+            inserted = rest_fn(
+                "POST",
+                f"{supabase_url}/rest/v1/legal_provisions",
+                service_key,
+                [item[1] for item in slice_items],
+                "?on_conflict=provision_key",
+            )
+            if not isinstance(inserted, list) or len(inserted) != len(slice_items):
+                raise RuntimeError("legal_provisions insert count did not match payload")
+            for (prov, payload), row in zip(slice_items, inserted):
+                prov_id = row.get("id")
+                if not prov_id:
+                    raise RuntimeError(f"legal_provisions insert missing id for {prov.provision_key}")
+                key_to_id[prov.provision_key] = prov_id
+                existing_map[_provision_identity_tuple(payload)] = prov_id
+
+    return key_to_id
+
+
+def apply_supersession_links(
+    spec: SourceSpec,
+    document_id: str,
+    supabase_url: str,
+    service_key: str,
+    *,
+    rest_fn: Callable[..., Any] = rest_json,
+) -> list[str]:
+    """Mark superseded documents inactive without deleting historical legal versions."""
+    linked: list[str] = []
+    for old_key in spec.supersedes:
+        rows = rest_fn(
+            "GET",
+            f"{supabase_url}/rest/v1/knowledge_documents",
+            service_key,
+            None,
+            f"?select=id,canonical_key,commencement_status&canonical_key=eq.{old_key}",
+        )
+        if isinstance(rows, list) and rows and rows[0].get("id"):
+            next_status = "repealed" if rows[0].get("commencement_status") == "repealed" else "superseded"
+            rest_fn(
+                "PATCH",
+                f"{supabase_url}/rest/v1/knowledge_documents",
+                service_key,
+                {
+                    "superseded_by_document_id": document_id,
+                    "commencement_status": next_status,
+                    "is_active": False,
+                },
+                f"?id=eq.{rows[0]['id']}",
+            )
+            linked.append(old_key)
+    return linked
+
+
+def index_document(
+    spec: SourceSpec,
+    document: dict[str, Any],
+    chunks: list[ChunkRecord],
+    supabase_url: str,
+    service_key: str,
+    config: EmbeddingConfig,
+    *,
+    provisions: Optional[list[ProvisionRecord]] = None,
+    rest_fn: Callable[..., Any] = rest_json,
+) -> tuple[bool, str]:
+    """Idempotently upsert document, provisions, and verified chunks; mark indexed last."""
+    entry_check = {
+        "verification_status": document.get("verification_status"),
+        "review_status": document.get("review_status"),
+        "needs_manual_review": any(chunk.needs_manual_review for chunk in chunks),
+        "ocr_status": document.get("ocr_status"),
+    }
+    ok_to_index, block_reason = is_indexable_entry(entry_check)
+    if not ok_to_index:
+        raise RuntimeError(f"refusing to index unverified or blocked document {spec.key}: {block_reason}")
+
     for chunk in chunks:
+        if chunk.needs_manual_review:
+            raise RuntimeError(f"chunk {chunk.chunk_id} requires manual review and cannot be indexed")
         if chunk.embedding_model != config.model:
             raise RuntimeError(f"chunk {chunk.chunk_id} has no vector from the active embedding model")
         validate_embedding_vectors([chunk.embedding], 1, config.dimensions)
-    document_rows = rest_json("POST", f"{supabase_url}/rest/v1/knowledge_documents", service_key, [document], "?on_conflict=canonical_key")
+
+    document_payload = {**document, "ingestion_status": "extracted"}
+    document_rows = rest_fn("POST", f"{supabase_url}/rest/v1/knowledge_documents", service_key, [document_payload], "?on_conflict=canonical_key")
     if not isinstance(document_rows, list) or not document_rows or not document_rows[0].get("id"):
         return False, "Supabase did not return the knowledge document id"
     document_id = document_rows[0]["id"]
-    rows = []
-    for chunk in chunks:
-        rows.append({
-            "chunk_id": chunk.chunk_id,
-            "document_id": document_id,
-            "chunk_index": chunk.chunk_index,
-            "content": chunk.content,
-            "content_hash": chunk.content_hash,
-            "token_count": chunk.token_count,
-            "section_ref": chunk.section_ref,
-            "chapter_ref": chunk.chapter_ref,
-            "heading": chunk.heading,
-            "page_start": chunk.page_start,
-            "page_end": chunk.page_end,
-            "source_url": chunk.source_url,
-            "document_version": chunk.document_version,
-            "chunking_version": CHUNKING_VERSION,
-            "embedding": f"[{','.join(str(value) for value in chunk.embedding)}]" if chunk.embedding else None,
-            "embedding_model": chunk.embedding_model,
-            "metadata": chunk.metadata,
-        })
-    for start in range(0, len(rows), 100):
-        rest_json("POST", f"{supabase_url}/rest/v1/knowledge_chunks", service_key, rows[start:start + 100], "?on_conflict=chunk_id")
-    patch = Request(
-        f"{supabase_url}/rest/v1/knowledge_documents?canonical_key=eq.{spec.key}",
-        data=json.dumps({"ingestion_status": "indexed", "updated_at": f"{RETRIEVAL_DATE}T00:00:00Z"}).encode("utf-8"),
-        headers={"Content-Type": "application/json", "apikey": service_key, "Authorization": f"Bearer {service_key}", "Prefer": "return=minimal"},
-        method="PATCH",
-    )
-    with urlopen(patch, timeout=120):
-        pass
-    return True, document_id
+
+    try:
+        provision_ids = upsert_provisions(provisions or [], document_id, supabase_url, service_key, rest_fn=rest_fn)
+        rows = []
+        for chunk in chunks:
+            rows.append({
+                "chunk_id": chunk.chunk_id,
+                "document_id": document_id,
+                "chunk_index": chunk.chunk_index,
+                "content": chunk.content,
+                "content_hash": chunk.content_hash,
+                "token_count": chunk.token_count,
+                "section_ref": chunk.section_ref,
+                "subsection_ref": chunk.subsection_ref,
+                "clause_ref": chunk.clause_ref,
+                "chapter_ref": chunk.chapter_ref,
+                "heading": chunk.heading,
+                "page_start": chunk.page_start,
+                "page_end": chunk.page_end,
+                "source_url": chunk.source_url,
+                "document_version": chunk.document_version,
+                "chunking_version": CHUNKING_VERSION,
+                "provision_id": provision_ids.get(chunk.provision_key) if chunk.provision_key else None,
+                "has_proviso": chunk.has_proviso,
+                "has_explanation": chunk.has_explanation,
+                "ocr_confidence": chunk.ocr_confidence,
+                "needs_manual_review": chunk.needs_manual_review,
+                "embedding": f"[{','.join(str(value) for value in chunk.embedding)}]" if chunk.embedding else None,
+                "embedding_model": chunk.embedding_model,
+                "metadata": chunk.metadata,
+            })
+
+        upserted_count = 0
+        for start in range(0, len(rows), 100):
+            batch = rows[start:start + 100]
+            resp = rest_fn("POST", f"{supabase_url}/rest/v1/knowledge_chunks", service_key, batch, "?on_conflict=chunk_id")
+            if isinstance(resp, list):
+                upserted_count += len(resp)
+            else:
+                upserted_count += len(batch)
+
+        if upserted_count != len(rows):
+            raise RuntimeError(f"upserted chunk count {upserted_count} did not match expected {len(rows)}")
+
+        if spec.supersedes:
+            apply_supersession_links(spec, document_id, supabase_url, service_key, rest_fn=rest_fn)
+
+        rest_fn(
+            "PATCH",
+            f"{supabase_url}/rest/v1/knowledge_documents",
+            service_key,
+            {"ingestion_status": "indexed", "updated_at": f"{RETRIEVAL_DATE}T00:00:00Z"},
+            f"?canonical_key=eq.{spec.key}",
+        )
+        return True, document_id
+    except Exception:
+        try:
+            rest_fn(
+                "PATCH",
+                f"{supabase_url}/rest/v1/knowledge_documents",
+                service_key,
+                {"ingestion_status": "failed"},
+                f"?canonical_key=eq.{spec.key}",
+            )
+        except Exception:
+            pass
+        raise
 
 
-def process_source(spec: SourceSpec, no_download: bool = False) -> dict[str, Any]:
-    raw_path = RAW_DIR / f"{spec.key}.{'pdf' if spec.kind == 'pdf' else 'html'}"
-    extracted_path = EXTRACTED_DIR / f"{spec.key}.json"
+def process_source(
+    spec: SourceSpec,
+    *,
+    no_download: bool = False,
+    pdf_backend: str = "auto",
+) -> dict[str, Any]:
     warnings: list[str] = []
-    source = spec
-    if spec.kind == "collection":
+    if spec.source_kind == "markdown":
+        try:
+            path = resolve_workspace_path(spec.source_url)
+            text = path.read_text(encoding="utf-8")
+            checksum = sha256_text(canonicalize(text))
+            pages, canonical_text, extraction_warnings, page_count, ocr_meta = extract_markdown(spec, text)
+            warnings.extend(extraction_warnings)
+            verification_status, review_status, ver_warnings = verify_source(spec, text.encode("utf-8"), "text/markdown", canonical_text, ocr_meta=ocr_meta)
+            warnings.extend(ver_warnings)
+            provisions = parse_legal_provisions(spec, pages, source_url=spec.source_url)
+            chunks = build_chunks(spec, pages, checksum, provisions=provisions, ocr_meta=ocr_meta)
+            freshness = assess_source_freshness(spec, RETRIEVAL_DATE)
+            return {
+                **asdict(spec),
+                "source_url_final": spec.source_url,
+                "retrieval_date": RETRIEVAL_DATE,
+                "file_checksum": checksum,
+                "source_checksum": checksum,
+                "verification_status": verification_status,
+                "review_status": review_status,
+                "ocr_status": ocr_meta["ocr_status"],
+                "needs_manual_review": ocr_meta["needs_manual_review"],
+                "extraction_status": "native_text",
+                "page_count": page_count,
+                "text_chars": len(canonical_text),
+                "provisions": len(provisions),
+                "chunks": len(chunks),
+                "freshness": freshness,
+                "warnings": warnings + freshness["warnings"],
+                "provision_records": [asdict(item) for item in provisions],
+                "chunk_records": [asdict(item) for item in chunks],
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "verification_status": "blocked", "status": "failed", "error": str(exc), "warnings": warnings}
+
+    if spec.source_kind == "collection":
         try:
             children = resolve_collection_links(spec)
         except Exception as exc:  # noqa: BLE001
             return {**asdict(spec), "status": "blocked", "verification_status": "blocked", "error": str(exc), "retrieval_date": RETRIEVAL_DATE}
-        return {"collection": asdict(spec), "children": [process_source(child, no_download=no_download) for child in children], "retrieval_date": RETRIEVAL_DATE}
+        return {"collection": asdict(spec), "children": [process_source(child, no_download=no_download, pdf_backend=pdf_backend) for child in children], "retrieval_date": RETRIEVAL_DATE}
+
+    raw_path = RAW_DIR / f"{spec.key}.{'pdf' if spec.source_kind == 'pdf' else 'html'}"
+    extracted_path = EXTRACTED_DIR / f"{spec.key}.json"
     try:
         if no_download and raw_path.is_file():
             body = raw_path.read_bytes()
-            content_type = "application/pdf" if spec.kind == "pdf" else "text/html"
-            final_url = spec.source_url
+            content_type = "application/pdf" if spec.source_kind == "pdf" else "text/html"
+            final_url = canonicalize_url(spec.canonical_url or spec.source_url)
         else:
-            body, content_type, final_url, transport_warning = request_bytes(spec.source_url)
+            body, content_type, final_url, transport_warning = request_bytes(spec.source_url, referer=spec.metadata.get("referer"))
             raw_path.write_bytes(body)
             if transport_warning:
                 warnings.append(transport_warning)
+
         file_checksum = sha256_bytes(body)
-        if spec.kind == "pdf":
-            pages, canonical_text, extraction_warnings, page_count = extract_pdf(spec, body)
+        if spec.source_kind == "pdf":
+            pages, canonical_text, extraction_warnings, page_count, ocr_meta = extract_pdf(spec, body, pdf_backend=pdf_backend)
         else:
-            pages, canonical_text, extraction_warnings, page_count = extract_html(spec, body)
+            pages, canonical_text, extraction_warnings, page_count, ocr_meta = extract_html(spec, body)
         warnings.extend(extraction_warnings)
-        verification_status, verification_warnings = verify_source(spec, body, content_type, canonical_text[:120000])
+        verification_status, review_status, verification_warnings = verify_source(spec, body, content_type, canonical_text[:120000], ocr_meta=ocr_meta)
         warnings.extend(verification_warnings)
-        chunks = build_chunks(spec, pages, file_checksum)
-        extracted_payload = {"source_key": spec.key, "source_url": final_url, "retrieval_date": RETRIEVAL_DATE, "file_checksum": file_checksum, "extraction_status": "native_text_with_ocr_gaps" if extraction_warnings else "native_text", "page_count": page_count, "warnings": warnings, "canonical_text": canonical_text, "pages": pages}
+        commencement_schedule = parse_commencement_schedule(canonical_text) if spec.document_type in {"notification", "commencement_notification"} else []
+        provisions = parse_legal_provisions(spec, pages, source_url=final_url)
+        chunks = build_chunks(spec, pages, file_checksum, provisions=provisions, ocr_meta=ocr_meta)
+        freshness = assess_source_freshness(spec, RETRIEVAL_DATE)
+        warnings.extend(freshness["warnings"])
+
+        extraction_status = "native_text" if ocr_meta["ocr_status"] in {"native_complete", "not_required"} else ocr_meta["ocr_status"]
+        extracted_payload = {
+            "source_key": spec.key,
+            "source_url": final_url,
+            "retrieval_date": RETRIEVAL_DATE,
+            "file_checksum": file_checksum,
+            "extraction_status": extraction_status,
+            "ocr_status": ocr_meta["ocr_status"],
+            "needs_manual_review": ocr_meta["needs_manual_review"],
+            "ocr_meta": ocr_meta,
+            "page_count": page_count,
+            "warnings": warnings,
+            "commencement_schedule": commencement_schedule,
+            "canonical_text": canonical_text,
+            "pages": pages,
+            "provisions": [asdict(item) for item in provisions],
+        }
         extracted_path.write_text(json.dumps(extracted_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         return {
             **asdict(spec),
@@ -664,15 +2617,23 @@ def process_source(spec: SourceSpec, no_download: bool = False) -> dict[str, Any
             "file_checksum": file_checksum,
             "source_checksum": file_checksum,
             "verification_status": verification_status,
-            "extraction_status": extracted_payload["extraction_status"],
+            "review_status": review_status,
+            "extraction_status": extraction_status,
+            "ocr_status": ocr_meta["ocr_status"],
+            "needs_manual_review": ocr_meta["needs_manual_review"],
+            "ocr_meta": ocr_meta,
             "page_count": page_count,
             "text_chars": len(canonical_text),
+            "provisions": len(provisions),
             "chunks": len(chunks),
+            "freshness": freshness,
+            "commencement_schedule": commencement_schedule,
             "warnings": warnings,
-            "chunk_records": [asdict(chunk) for chunk in chunks],
+            "provision_records": [asdict(item) for item in provisions],
+            "chunk_records": [asdict(item) for item in chunks],
         }
     except Exception as exc:  # noqa: BLE001
-        return {**asdict(source), "retrieval_date": RETRIEVAL_DATE, "verification_status": "blocked", "status": "failed", "error": str(exc), "warnings": warnings}
+        return {**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "verification_status": "blocked", "status": "failed", "error": str(exc), "warnings": warnings}
 
 
 def flatten_entries(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
@@ -683,56 +2644,149 @@ def flatten_entries(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
         yield entry
 
 
-def load_existing_entries() -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Load only already-extracted, verified entries without contacting sources."""
-    if not MANIFEST_PATH.is_file():
-        raise RuntimeError(f"knowledge manifest not found: {MANIFEST_PATH}")
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+def load_existing_entries(
+    *,
+    source_keys: Optional[Iterable[str]] = None,
+    catalog_path: Path = CATALOG_PATH,
+    schema_path: Path = CATALOG_SCHEMA_PATH,
+    manifest_path: Path = MANIFEST_PATH,
+    extracted_dir: Path = EXTRACTED_DIR,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load already-extracted verified entries without contacting external sources."""
+    if not manifest_path.is_file():
+        raise RuntimeError(f"knowledge manifest not found: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    catalog_specs = {spec.key: spec for spec in source_specs(catalog_path=catalog_path, schema_path=schema_path)}
+    requested = {k.strip() for k in (source_keys or []) if k and k.strip()}
+
     entries: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
+    supported_extraction_statuses = {"native_text", "native_text_with_ocr_gaps", "ocr_applied"}
+
     for entry in manifest.get("documents", []):
-        if entry.get("verification_status") not in {"verified_official", "verified_internal"}:
-            continue
         key = entry.get("key")
         if not key:
             skipped.append({"key": "unknown", "reason": "manifest entry has no key"})
             continue
+        if requested and key not in requested:
+            continue
+        ok_to_index, block_reason = is_indexable_entry(entry)
+        if not ok_to_index:
+            skipped.append({"key": key, "reason": f"blocked by safety gate ({block_reason})"})
+            continue
         extraction_status = entry.get("extraction_status")
-        if extraction_status not in {"native_text", "native_text_with_ocr_gaps"}:
+        if extraction_status not in supported_extraction_statuses:
             skipped.append({"key": key, "reason": f"unsupported extraction status: {extraction_status}"})
             continue
-        spec = SourceSpec(**{field_name: entry[field_name] for field_name in SourceSpec.__dataclass_fields__ if field_name in entry})
+
+        spec = catalog_specs.get(key) or SourceSpec.from_dict(entry)
         if spec.source_url.startswith("workspace://"):
-            guidance_path = GUIDANCE_DIR / f"{key}.md"
+            guidance_path = resolve_workspace_path(spec.source_url)
             if not guidance_path.is_file():
                 skipped.append({"key": key, "reason": f"guidance file not found: {guidance_path}"})
                 continue
             text = canonicalize(guidance_path.read_text(encoding="utf-8"))
             checksum = sha256_text(text)
-            pages = [{"page": None, "text": text}]
+            pages, _, _, _, ocr_meta = extract_markdown(spec, text)
         else:
-            extracted_path = EXTRACTED_DIR / f"{key}.json"
+            extracted_path = extracted_dir / f"{key}.json"
             if not extracted_path.is_file():
                 skipped.append({"key": key, "reason": f"extraction report not found: {extracted_path}"})
                 continue
             extracted = json.loads(extracted_path.read_text(encoding="utf-8"))
             checksum = extracted.get("file_checksum")
             pages = extracted.get("pages")
+            ocr_meta = extracted.get("ocr_meta") or {"ocr_status": entry.get("ocr_status", "not_required"), "needs_manual_review": bool(extracted.get("needs_manual_review"))}
             if not checksum or not isinstance(pages, list):
                 skipped.append({"key": key, "reason": "extraction report has no checksum or pages"})
                 continue
             if entry.get("file_checksum") and checksum != entry["file_checksum"]:
                 skipped.append({"key": key, "reason": "manifest and extraction checksums differ"})
                 continue
-        chunks = build_chunks(spec, pages, checksum)
+            if ocr_meta.get("needs_manual_review"):
+                skipped.append({"key": key, "reason": "extraction report requires manual OCR review"})
+                continue
+
+        provisions = parse_legal_provisions(spec, pages, source_url=entry.get("source_url_final", spec.source_url))
+        chunks = build_chunks(spec, pages, checksum, provisions=provisions, ocr_meta=ocr_meta)
         expected_chunks = int(entry.get("chunks") or 0)
-        if len(chunks) != expected_chunks:
+        if expected_chunks and len(chunks) != expected_chunks:
             skipped.append({"key": key, "reason": f"chunk count changed: manifest={expected_chunks}, rebuilt={len(chunks)}"})
             continue
-        entries.append({**entry, "chunk_records": [asdict(chunk) for chunk in chunks]})
+        entries.append({
+            **entry,
+            "provision_records": [asdict(item) for item in provisions],
+            "chunk_records": [asdict(item) for item in chunks],
+        })
+
     if skipped:
         manifest = {**manifest, "index_skipped": skipped}
     return entries, manifest
+
+
+def build_manifest_from_local(
+    *,
+    source_keys: Optional[Iterable[str]] = None,
+    catalog_path: Path = CATALOG_PATH,
+    schema_path: Path = CATALOG_SCHEMA_PATH,
+    extracted_dir: Path = EXTRACTED_DIR,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Rebuild manifest entries purely from catalog + local guidance/extracted artifacts."""
+    specs, catalog_summary = load_catalog(catalog_path, schema_path, verify_workspace_files=True)
+    if source_keys:
+        requested = {k.strip() for k in source_keys if k and k.strip()}
+        specs = [s for s in specs if s.key in requested]
+    entries: list[dict[str, Any]] = []
+    for spec in specs:
+        if spec.source_kind == "markdown":
+            entries.append(process_source(spec, no_download=True))
+            continue
+        extracted_path = extracted_dir / f"{spec.key}.json"
+        if extracted_path.is_file():
+            extracted = json.loads(extracted_path.read_text(encoding="utf-8"))
+            pages = extracted.get("pages") or []
+            checksum = extracted.get("file_checksum") or ""
+            ocr_meta = extracted.get("ocr_meta") or {"ocr_status": extracted.get("ocr_status", "not_required"), "needs_manual_review": bool(extracted.get("needs_manual_review"))}
+            provisions = parse_legal_provisions(spec, pages, source_url=extracted.get("source_url", spec.source_url))
+            chunks = build_chunks(spec, pages, checksum, provisions=provisions, ocr_meta=ocr_meta)
+            freshness = assess_source_freshness(spec, extracted.get("retrieval_date"))
+            entries.append({
+                **asdict(spec),
+                "source_url_final": extracted.get("source_url", spec.source_url),
+                "retrieval_date": extracted.get("retrieval_date"),
+                "file_checksum": checksum,
+                "source_checksum": checksum,
+                "verification_status": "needs_review" if ocr_meta.get("needs_manual_review") else "verified_official",
+                "review_status": "needs_manual_review" if ocr_meta.get("needs_manual_review") else spec.review_status,
+                "extraction_status": extracted.get("extraction_status"),
+                "ocr_status": ocr_meta.get("ocr_status", "not_required"),
+                "needs_manual_review": bool(ocr_meta.get("needs_manual_review")),
+                "page_count": extracted.get("page_count"),
+                "text_chars": len(extracted.get("canonical_text") or ""),
+                "provisions": len(provisions),
+                "chunks": len(chunks),
+                "freshness": freshness,
+                "warnings": list(extracted.get("warnings") or []) + freshness["warnings"],
+                "provision_records": [asdict(item) for item in provisions],
+                "chunk_records": [asdict(item) for item in chunks],
+            })
+        else:
+            freshness = assess_source_freshness(spec, None)
+            entries.append({
+                **asdict(spec),
+                "retrieval_date": None,
+                "verification_status": "needs_review",
+                "extraction_status": "not_extracted",
+                "ocr_status": "not_required" if spec.source_kind != "pdf" else "unknown",
+                "needs_manual_review": False,
+                "provisions": 0,
+                "chunks": 0,
+                "freshness": freshness,
+                "warnings": freshness["warnings"],
+                "provision_records": [],
+                "chunk_records": [],
+            })
+    return entries, catalog_summary
 
 
 def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_key: str, config: EmbeddingConfig) -> dict[str, dict[str, Any]]:
@@ -742,7 +2796,7 @@ def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_ke
         batch = chunk_ids[start:start + 100]
         if not batch:
             continue
-        query = "?select=chunk_id,embedding_model,embedding&chunk_id=in.(" + ",".join(batch) + ")"
+        query = "?select=chunk_id,content_hash,embedding_model,embedding&chunk_id=in.(" + ",".join(batch) + ")"
         rows = rest_json("GET", f"{supabase_url}/rest/v1/knowledge_chunks", service_key, None, query)
         if isinstance(rows, list):
             for row in rows:
@@ -757,37 +2811,58 @@ def main() -> int:
     parser.add_argument("--index", action="store_true", help="generate embeddings and upsert the shared Supabase index after extraction")
     parser.add_argument("--index-existing", action="store_true", help="index existing verified extraction artifacts without downloading sources")
     parser.add_argument("--no-download", action="store_true", help="reuse files already present in knowledge/raw")
+    parser.add_argument("--validate-catalog", action="store_true", help="validate data/legal_sources.json against schema and semantic rules")
+    parser.add_argument("--source-key", action="append", default=[], help="limit operation to specific catalog key(s) (repeatable or comma-separated)")
+    parser.add_argument("--dry-run", action="store_true", help="evaluate pipeline without writing embeddings or database rows")
+    parser.add_argument("--manifest-only", action="store_true", help="rebuild knowledge/manifest.json from local artifacts without downloads or DB writes")
     args = parser.parse_args()
+
+    selected_keys = [part.strip() for raw in args.source_key for part in raw.split(",") if part.strip()]
+
+    try:
+        catalog_specs, catalog_summary = load_catalog(verify_workspace_files=True)
+    except CatalogValidationError as exc:
+        print(json.dumps({"valid": False, "errors": exc.errors}, indent=2), file=sys.stderr)
+        return 2
+
+    if args.validate_catalog and not (args.extract or args.index or args.index_existing or args.manifest_only):
+        print(json.dumps(catalog_summary, indent=2))
+        return 0
+
     if args.index_existing:
         args.index = True
         args.extract = False
+    elif args.manifest_only:
+        args.extract = False
+        args.index = False
     elif not args.extract and not args.index:
         args.extract = True
+
     for directory in (RAW_DIR, EXTRACTED_DIR, GUIDANCE_DIR):
         directory.mkdir(parents=True, exist_ok=True)
-    if PdfReader is None or BeautifulSoup is None:
-        print("Missing required Python dependencies: install pypdf and beautifulsoup4.", file=sys.stderr)
+    if BeautifulSoup is None or (PdfReader is None and pdfium is None):
+        print("Missing required Python dependencies: install beautifulsoup4 and pypdfium2 (or pypdf).", file=sys.stderr)
         return 2
 
-    if args.index_existing:
+    existing_manifest: Optional[dict[str, Any]] = None
+    if args.manifest_only:
+        entries, catalog_summary = build_manifest_from_local(source_keys=selected_keys or None)
+    elif args.index_existing:
         try:
-            entries, existing_manifest = load_existing_entries()
+            entries, existing_manifest = load_existing_entries(source_keys=selected_keys or None)
         except Exception as exc:  # noqa: BLE001
             print(f"Cannot index existing knowledge: {exc}", file=sys.stderr)
             return 2
     else:
-        existing_manifest = None
+        try:
+            target_specs = source_specs(selected_keys or None)
+        except CatalogValidationError as exc:
+            print(f"Invalid --source-key filter: {exc}", file=sys.stderr)
+            return 2
         entries = []
-        for spec in source_specs():
+        for spec in target_specs:
             print(f"Processing {spec.key}…", flush=True)
             entries.append(process_source(spec, no_download=args.no_download))
-        for path in sorted(GUIDANCE_DIR.glob("*.md")):
-            spec = SourceSpec(path.stem, path.stem.replace("-", " ").title(), "Zenom", f"workspace://knowledge/guidance/{path.name}", "zenom_guidance", kind="html", expected_terms=["Zenom-authored guidance"])
-            text = canonicalize(path.read_text(encoding="utf-8"))
-            checksum = sha256_text(text)
-            pages = [{"page": None, "text": text}]
-            chunks = build_chunks(spec, pages, checksum)
-            entries.append({**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "file_checksum": checksum, "source_checksum": checksum, "verification_status": "verified_internal", "extraction_status": "native_text", "page_count": 0, "text_chars": len(text), "chunks": len(chunks), "warnings": [], "chunk_records": [asdict(chunk) for chunk in chunks]})
 
     all_entries = list(flatten_entries({"children": entries}))
     embedding_warnings: list[str] = []
@@ -795,76 +2870,147 @@ def main() -> int:
     embedding_model = None
     supabase_url = env("SUPABASE_URL") or env("VITE_SUPABASE_URL")
     service_key = env("SUPABASE_SERVICE_ROLE_KEY")
-    index_result = {"status": "not_requested", "documents": 0, "chunks": 0, "embedding_model": embedding_model}
-    if args.index:
+    index_result: dict[str, Any] = {"status": "not_requested", "documents": 0, "chunks": 0, "provisions": 0, "embedding_model": embedding_model}
+
+    if args.index and args.dry_run:
+        indexable = [entry for entry in all_entries if is_indexable_entry(entry)[0]]
+        blocked = [{"key": entry.get("key"), "reason": is_indexable_entry(entry)[1]} for entry in all_entries if not is_indexable_entry(entry)[0]]
+        index_result = {
+            "status": "dry_run",
+            "documents": len(indexable),
+            "chunks": sum(int(entry.get("chunks", 0)) for entry in indexable),
+            "provisions": sum(int(entry.get("provisions", 0)) for entry in indexable),
+            "blocked_documents": blocked,
+            "embedding_model": DEFAULT_EMBEDDING_MODEL,
+        }
+    elif args.index:
         if not supabase_url or not service_key:
-            index_result = {"status": "blocked_missing_supabase_service_role_key", "documents": 0, "chunks": 0, "embedding_model": embedding_model}
+            index_result = {"status": "blocked_missing_supabase_service_role_key", "documents": 0, "chunks": 0, "provisions": 0, "embedding_model": embedding_model}
         else:
+            indexable_entries = [entry for entry in all_entries if is_indexable_entry(entry)[0]]
+            indexable_chunks = [ChunkRecord(**chunk) for entry in indexable_entries for chunk in entry.get("chunk_records", [])]
             try:
                 config = embedding_config()
                 embedding_model = config.model
-                complete_existing = existing_embedded_chunks([chunk.chunk_id for chunk in all_chunks], supabase_url, service_key, config) if all_chunks else {}
-                pending_chunks = [chunk for chunk in all_chunks if chunk.chunk_id not in complete_existing]
+                complete_existing = existing_embedded_chunks([chunk.chunk_id for chunk in indexable_chunks], supabase_url, service_key, config) if indexable_chunks else {}
+                pending_chunks = [chunk for chunk in indexable_chunks if chunk.chunk_id not in complete_existing]
                 if pending_chunks:
                     generated_model, embedding_warnings = embedding_batches(pending_chunks, config)
                     if generated_model:
                         embedding_model = generated_model
-                by_id = {chunk.chunk_id: chunk for chunk in all_chunks}
-                for entry in all_entries:
+                by_id = {chunk.chunk_id: chunk for chunk in indexable_chunks}
+                for entry in indexable_entries:
                     entry["chunk_records"] = [asdict(by_id[chunk["chunk_id"]]) for chunk in entry.get("chunk_records", [])]
                 if embedding_warnings:
-                    for entry in all_entries:
+                    for entry in indexable_entries:
                         entry.setdefault("warnings", []).extend(embedding_warnings)
-            except Exception as exc:  # noqa: BLE001 - preserve a sanitized, resumable blocker
+            except Exception as exc:  # noqa: BLE001
                 config = None
                 pending_chunks = []
                 complete_existing = {}
-                index_result = {"status": "blocked_embedding_configuration", "documents": 0, "chunks": 0, "embedding_model": embedding_model, "errors": [str(exc)]}
+                index_result = {"status": "blocked_embedding_configuration", "documents": 0, "chunks": 0, "provisions": 0, "embedding_model": embedding_model, "errors": [str(exc)]}
+
             if config is not None and pending_chunks and any(chunk.embedding is None for chunk in pending_chunks):
-                index_result = {"status": "blocked_embedding_failure", "documents": 0, "chunks": 0, "embedding_model": embedding_model, "errors": embedding_warnings}
+                index_result = {"status": "blocked_embedding_failure", "documents": 0, "chunks": 0, "provisions": 0, "embedding_model": embedding_model, "errors": embedding_warnings}
             elif config is not None:
                 indexed_documents = 0
                 indexed_chunks = 0
+                indexed_provisions = 0
                 index_errors: list[str] = []
                 document_results: list[dict[str, Any]] = []
                 for entry in all_entries:
-                    if entry.get("verification_status") not in {"verified_official", "verified_internal"}:
+                    ok_to_index, block_reason = is_indexable_entry(entry)
+                    if not ok_to_index:
+                        document_results.append({"key": entry.get("key"), "status": "skipped_blocked", "chunks": int(entry.get("chunks", 0)), "pending_chunks": 0, "detail": block_reason})
                         continue
-                    spec = SourceSpec(**{key: entry[key] for key in SourceSpec.__dataclass_fields__ if key in entry})
-                    document = {key: entry.get(key) for key in ("canonical_key", "title", "short_title", "source_url", "publisher", "document_type", "jurisdiction", "version", "publication_date")}
-                    document["canonical_key"] = entry["key"]
-                    document["source_url"] = entry.get("source_url_final", entry["source_url"])
-                    document.update({"retrieval_date": RETRIEVAL_DATE, "file_checksum": entry.get("file_checksum"), "source_checksum": entry.get("source_checksum", entry.get("file_checksum")), "verification_status": entry["verification_status"], "ingestion_status": "extracted", "extraction_status": entry.get("extraction_status"), "page_count": entry.get("page_count"), "extracted_text": None, "metadata": entry.get("metadata", {})})
+                    spec = SourceSpec.from_dict(entry)
+                    document = build_document_row(spec, entry)
+                    provisions = [ProvisionRecord(**prov) for prov in entry.get("provision_records", [])]
                     pending_for_document = [ChunkRecord(**chunk) for chunk in entry.get("chunk_records", []) if chunk.get("chunk_id") not in complete_existing]
                     try:
-                        ok, detail = index_document(spec, document, pending_for_document, supabase_url, service_key, config)
-                        document_result = {"key": entry["key"], "status": "indexed" if ok else "failed", "chunks": int(entry.get("chunks", 0)), "pending_chunks": len(pending_for_document), "detail": detail}
-                        document_results.append(document_result)
+                        ok, detail = index_document(spec, document, pending_for_document, supabase_url, service_key, config, provisions=provisions)
+                        document_results.append({
+                            "key": entry["key"],
+                            "status": "indexed" if ok else "failed",
+                            "chunks": int(entry.get("chunks", 0)),
+                            "provisions": len(provisions),
+                            "pending_chunks": len(pending_for_document),
+                            "detail": detail,
+                        })
                         if ok:
                             indexed_documents += 1
                             indexed_chunks += int(entry.get("chunks", 0))
+                            indexed_provisions += len(provisions)
                         else:
                             index_errors.append(f"{entry['key']}: {detail}")
                     except Exception as exc:  # noqa: BLE001
                         index_errors.append(f"{entry['key']}: {exc}")
-                        document_results.append({"key": entry["key"], "status": "failed", "chunks": int(entry.get("chunks", 0)), "pending_chunks": len(pending_for_document), "detail": str(exc)})
-                index_result = {"status": "indexed" if not index_errors else "indexed_with_errors", "documents": indexed_documents, "chunks": indexed_chunks, "embedding_model": embedding_model, "errors": index_errors, "documents_detail": document_results}
+                        document_results.append({
+                            "key": entry["key"],
+                            "status": "failed",
+                            "chunks": int(entry.get("chunks", 0)),
+                            "provisions": len(provisions),
+                            "pending_chunks": len(pending_for_document),
+                            "detail": str(exc),
+                        })
+                index_result = {
+                    "status": "indexed" if not index_errors else "indexed_with_errors",
+                    "documents": indexed_documents,
+                    "chunks": indexed_chunks,
+                    "provisions": indexed_provisions,
+                    "embedding_model": embedding_model,
+                    "errors": index_errors,
+                    "documents_detail": document_results,
+                }
+
+    ocr_summary = _count_by(all_entries, lambda e: str(e.get("ocr_status") or "not_required"))
+    freshness_summary = _count_by(all_entries, lambda e: str((e.get("freshness") or {}).get("freshness_status") or "unknown"))
+    provisions_total = sum(int(entry.get("provisions", 0)) for entry in all_entries)
 
     if args.index_existing and existing_manifest is not None:
-        summary = {**existing_manifest, "retrieval_date": RETRIEVAL_DATE, "chunking_version": CHUNKING_VERSION, "embedding_model": embedding_model, "embedding_warnings": embedding_warnings, "index": index_result}
+        summary = {
+            **existing_manifest,
+            "retrieval_date": RETRIEVAL_DATE,
+            "chunking_version": CHUNKING_VERSION,
+            "embedding_model": embedding_model,
+            "embedding_warnings": embedding_warnings,
+            "catalog_validation": catalog_summary,
+            "ocr_summary": ocr_summary,
+            "freshness_summary": freshness_summary,
+            "provisions_total": provisions_total,
+            "index": index_result,
+        }
     else:
         summary = {
             "retrieval_date": RETRIEVAL_DATE,
             "chunking_version": CHUNKING_VERSION,
             "embedding_model": embedding_model,
             "embedding_warnings": embedding_warnings,
+            "catalog_validation": catalog_summary,
+            "ocr_summary": ocr_summary,
+            "freshness_summary": freshness_summary,
+            "provisions_total": provisions_total,
             "index": index_result,
-            "documents": [{key: value for key, value in entry.items() if key != "chunk_records"} for entry in entries for value in flatten_entries(entry)],
+            "documents": [
+                {k: v for k, v in flat.items() if k not in {"chunk_records", "provision_records"}}
+                for entry in entries
+                for flat in flatten_entries(entry)
+            ],
         }
-    MANIFEST_PATH.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not args.dry_run:
+        MANIFEST_PATH.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+
     total_documents = len(all_entries)
     total_chunks = sum(int(entry.get("chunks", 0)) for entry in all_entries)
-    print(json.dumps({"documents": total_documents, "chunks": total_chunks, "embedding_model": embedding_model, "index": index_result}, indent=2))
+    print(json.dumps({
+        "documents": total_documents,
+        "provisions": provisions_total,
+        "chunks": total_chunks,
+        "embedding_model": embedding_model,
+        "ocr_summary": ocr_summary,
+        "freshness_summary": freshness_summary,
+        "index": index_result,
+    }, indent=2))
     return 0
 
 
