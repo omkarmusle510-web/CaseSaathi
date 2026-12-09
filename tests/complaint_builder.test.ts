@@ -208,6 +208,9 @@ test("shared document model includes all fields, omits empty optional reporting 
     events,
     evidence: BASE_EVIDENCE.filter((item) => item.storage_status !== "deleted"),
   });
+  assert.ok(chronology.includes("Received unsolicited payment request"));
+  assert.ok(chronology.includes("Caller threatened account freeze"));
+  assert.equal(chronology.includes("Chronology Milestone"), false);
 
   const model = buildComplaintDocumentModel({
     selectedCase: BASE_CASE,
@@ -231,6 +234,7 @@ test("shared document model includes all fields, omits empty optional reporting 
   assert.equal(model.caseReference, "9a7c2b10");
   assert.equal(model.dateRange, "8–17 October 2026");
   assert.equal(model.additionalReporting.hasAny, false);
+  assert.equal(model.declaration.confirmed, false);
   assert.equal(model.timelineEntries.length, 10);
   assert.equal(model.evidenceIndex.length, 1);
   assert.equal(model.evidenceIndex[0].originalFilename, "bank-chat-screenshot.png");
@@ -247,6 +251,12 @@ test("shared document model includes all fields, omits empty optional reporting 
   const txt = composeDraftText(model);
   assert.equal(txt.includes("ADDITIONAL REPORTING DETAILS"), false);
   assert.equal(txt.includes("Chronology Milestone #10"), true);
+  const editableChronologyText = txt.split("Editable record chronology:")[1]?.split("4. EVIDENCE INDEX")[0] || "";
+  assert.equal(editableChronologyText.includes("Chronology Milestone #10"), false);
+  assert.equal(txt.includes(model.declaration.text), false);
+  assert.ok(txt.includes("Signature:"));
+  assert.ok(txt.includes("Date:"));
+  assert.ok(txt.includes("Place:"));
   assert.equal(txt.includes("bank-chat-screenshot.png"), true);
   assert.equal(txt.includes("unselected-notes.pdf"), false);
 });
@@ -322,6 +332,10 @@ test("PDF export generates valid A4 multi-page Unicode searchable PDF with all s
   assert.ok(extracted.fullText.includes("8–20 October 2026"));
   assert.ok(extracted.fullText.includes("Multiple spoofed messages demanding urgent transfer."));
   assert.ok(extracted.fullText.includes("Edited chronology note: Caller impersonated bank officer at 09:15 IST."));
+  assert.equal(extracted.fullText.includes(model.declaration.text), false);
+  assert.ok(extracted.fullText.includes("Signature of complainant / preparer"));
+  assert.ok(extracted.fullText.includes("Date:"));
+  assert.ok(extracted.fullText.includes("Place:"));
 
   // Additional reporting details
   assert.ok(extracted.fullText.includes("+91 9822001122"));
@@ -369,8 +383,52 @@ test("PDF export handles empty optional reporting fields without blank sections"
   const result = await generateComplaintPdf(model);
   const extracted = await extractSelectablePdfText(result.bytes);
   assert.equal(extracted.fullText.includes("Additional reporting details"), false);
+  assert.equal(model.reviewFlags.some((flag) => flag.includes("Optional reporting details")), false);
   assert.ok(extracted.fullText.includes("No supporting records selected."));
   assert.ok(extracted.fullText.includes("Personal statement has not been added yet."));
+});
+
+test("affirmative declaration is included only after explicit confirmation", async () => {
+  const model = buildComplaintDocumentModel({ selectedCase: BASE_CASE });
+  const unconfirmedText = composeDraftText(model);
+  assert.equal(unconfirmedText.includes(model.declaration.text), false);
+  assert.ok(unconfirmedText.includes("Signature:"));
+  assert.ok(unconfirmedText.includes("Date:"));
+  assert.ok(unconfirmedText.includes("Place:"));
+
+  const confirmedModel = buildComplaintDocumentModel({
+    selectedCase: BASE_CASE,
+    declarationConfirmed: true,
+  });
+  const confirmedText = composeDraftText(confirmedModel);
+  assert.ok(confirmedText.includes(confirmedModel.declaration.text));
+
+  const result = await generateComplaintPdf(confirmedModel);
+  const extracted = await extractSelectablePdfText(result.bytes);
+  assert.ok(extracted.fullText.replace(/\s+/g, " ").includes(confirmedModel.declaration.text));
+  assert.ok(extracted.fullText.includes("Signature of complainant / preparer"));
+  assert.ok(extracted.fullText.includes("Date:"));
+  assert.ok(extracted.fullText.includes("Place:"));
+});
+
+test("PDF export blocks Devanagari text that cannot be reliably shaped and TXT retains it", async () => {
+  const scriptSamples = [
+    "हिन्दी भाषा में शिकायत", // conjunct and matras
+    "मराठी तक्रार नोंद", // Marathi conjuncts and vowel signs
+    "किरण", // pre-base short-i matra
+  ];
+
+  for (const statement of scriptSamples) {
+    const model = buildComplaintDocumentModel({
+      selectedCase: BASE_CASE,
+      userStatement: statement,
+    });
+    await assert.rejects(
+      generateComplaintPdf(model),
+      /Devanagari text .* cannot currently be shaped reliably .* No PDF was created/,
+    );
+    assert.ok(composeDraftText(model).includes(statement));
+  }
 });
 
 test("ComplaintBuilderView preserves existing sections, renders collapsible reporting details, full timeline, review flags, and Download PDF buttons", () => {
@@ -400,6 +458,8 @@ test("ComplaintBuilderView preserves existing sections, renders collapsible repo
   assert.ok(markup.includes("Reporting jurisdiction"));
   assert.ok(markup.includes("Digital platform information"));
   assert.ok(markup.includes("Previous reporting reference"));
+  assert.ok(markup.includes("No additional reporting details provided. Include relevant information where available."));
+  assert.ok(markup.includes("declaration-confirmation"));
 
   // Export buttons upgraded to Download PDF + secondary TXT
   assert.ok(markup.includes("Download PDF"));

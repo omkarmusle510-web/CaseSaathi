@@ -17,6 +17,8 @@ const TOP_MARGIN_CONTINUATION = 64;
 const BOTTOM_MARGIN = 58;
 const CONTENT_WIDTH = A4_WIDTH - MARGIN_X * 2; // 503.28
 
+const DEVANAGARI_TEXT_PATTERN = /[\u0900-\u097F\uA8E0-\uA8FF\u{11B00}-\u{11B5F}]/u;
+
 const COLORS = {
   white: rgb(1, 1, 1),
   ink: rgb(0.125, 0.149, 0.125),
@@ -33,6 +35,13 @@ const COLORS = {
 };
 
 let cachedFontBytesPromise = null;
+
+function containsDevanagariText(value, visited = new Set()) {
+  if (typeof value === "string") return DEVANAGARI_TEXT_PATTERN.test(value);
+  if (!value || typeof value !== "object" || visited.has(value)) return false;
+  visited.add(value);
+  return Object.values(value).some((item) => containsDevanagariText(item, visited));
+}
 
 async function readFontAsset(url) {
   if (url.protocol === "file:") {
@@ -480,6 +489,11 @@ export async function generateComplaintPdf(model, options = {}) {
   if (!model || typeof model !== "object") {
     throw new Error("Document data is missing.");
   }
+  if (containsDevanagariText(model)) {
+    throw new Error(
+      "Devanagari text (including Hindi and Marathi) cannot currently be shaped reliably in PDF export. No PDF was created. Download the TXT draft to preserve this text.",
+    );
+  }
 
   const fontBytes = options.fontBytes || (await loadDefaultFontBytes());
   const pdfDoc = await PDFDocument.create();
@@ -788,14 +802,16 @@ export async function generateComplaintPdf(model, options = {}) {
   // 9. User declaration / signature area & official disclaimer
   layout.ensureSpace(145);
   layout.drawSectionHeading("Declaration & official reporting notice");
-  layout.drawWrappedLines({
-    lines: wrapTextLines(regular, model.declaration.text, 9, CONTENT_WIDTH),
-    font: regular,
-    size: 9,
-    lineHeight: 13,
-    color: COLORS.inkSecondary,
-  });
-  layout.y -= 18;
+  if (model.declaration.confirmed) {
+    layout.drawWrappedLines({
+      lines: wrapTextLines(regular, model.declaration.text, 9, CONTENT_WIDTH),
+      font: regular,
+      size: 9,
+      lineHeight: 13,
+      color: COLORS.inkSecondary,
+    });
+    layout.y -= 18;
+  }
 
   const halfWidth = (CONTENT_WIDTH - 24) / 2;
   const sigTopY = layout.y;

@@ -375,6 +375,7 @@ tr:last-child td { border-bottom: 0; }
 .step-number { display: inline-grid; place-items: center; width: 25px; height: 25px; margin-right: 8px; border-radius: 6px; background: #edf2eb; color: var(--accent); font-size: 10px; font-weight: 750; }
 .evidence-choice { display: flex; align-items: flex-start; gap: 9px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
 .evidence-choice input { width: auto; min-height: 0; margin-top: 4px; accent-color: var(--accent); }
+.declaration-confirmation { cursor: pointer; font-size: 11px; line-height: 1.55; }
 .evidence-choice strong { display: block; font-size: 11px; font-weight: 650; }
 .evidence-choice small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
 .preview-panel { position: sticky; top: 86px; padding: 0; overflow: hidden; }

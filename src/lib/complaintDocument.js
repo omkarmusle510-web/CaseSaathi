@@ -81,15 +81,9 @@ export function buildComplaintFilename(extension = "pdf", now = new Date()) {
   return `casesaathi-complaint-draft-${year}${month}${day}.${safeExt}`;
 }
 
-export function buildChronologyDraft({ selectedCase, incidents = [], events = [] }) {
+export function buildChronologyDraft({ selectedCase, incidents = [] }) {
   if (!selectedCase) return "Select or create a case to begin a user-reviewed draft.";
-  const lines = [
-    `CASE: ${selectedCase.title}`,
-    "",
-    selectedCase.description ? `CONTEXT\n${selectedCase.description}` : "CONTEXT\nNot provided",
-    "",
-    "INCIDENTS",
-  ];
+  const lines = ["INCIDENT CONTEXT"];
   if (incidents.length) {
     incidents.forEach((incident) => {
       lines.push(`- ${formatDocDate(incident.occurred_at, "Date not confirmed")}: ${incident.title}`);
@@ -97,15 +91,6 @@ export function buildChronologyDraft({ selectedCase, incidents = [], events = []
     });
   } else {
     lines.push("- No incident records added yet.");
-  }
-
-  lines.push("", "TIMELINE");
-  if (events.length) {
-    events.forEach((item) => {
-      lines.push(`- ${formatDocDate(item.happened_at, "Date uncertain")}: ${item.label} [${formatCertainty(item.certainty)}]`);
-    });
-  } else {
-    lines.push("- No timeline events added yet.");
   }
   return lines.join("\n");
 }
@@ -204,7 +189,6 @@ export function buildReviewFlags({
   selectedEvidenceIds = [],
   userStatement = "",
   incidentDates = "",
-  reportingDetails = {},
 }) {
   const flags = [];
   if (!selectedCase) {
@@ -242,10 +226,6 @@ export function buildReviewFlags({
   if (!cleanText(userStatement)) {
     flags.push("Personal statement has not been added yet.");
   }
-  const reporting = buildReportingGroups(reportingDetails);
-  if (!reporting.hasAny) {
-    flags.push("Optional reporting details (contact, jurisdiction, or digital platform identifiers) are currently blank.");
-  }
   return flags;
 }
 
@@ -268,6 +248,7 @@ export function buildComplaintDocumentModel({
   statement = "",
   userStatement = "",
   reportingDetails = EMPTY_REPORTING_DETAILS,
+  declarationConfirmed = false,
   generatedAt = new Date(),
 }) {
   const safeTitle = cleanText(documentTitle) || DEFAULT_DOCUMENT_TITLE;
@@ -322,7 +303,6 @@ export function buildComplaintDocumentModel({
     selectedEvidenceIds,
     userStatement,
     incidentDates,
-    reportingDetails,
   });
 
   const standardReviewChecks = [
@@ -364,6 +344,7 @@ export function buildComplaintDocumentModel({
     declaration: {
       text: "I confirm that this written statement and the listed supporting records have been reviewed by me, and any uncertain dates or unverified details are left marked as uncertain rather than assumed.",
       signatoryName: preparedBy !== "Not provided" ? preparedBy : "",
+      confirmed: declarationConfirmed === true,
     },
   };
 }
@@ -449,8 +430,9 @@ export function composeDraftText(model) {
   lines.push(
     "",
     "DECLARATION & NOTICE",
-    model.declaration.text,
+    ...(model.declaration.confirmed ? [model.declaration.text] : []),
     `Signature: ________________________   Name: ${model.declaration.signatoryName || "________________________"}   Date: ________________`,
+    "Place: ________________________",
     "",
     model.disclaimer,
     `Official NCRP reference: ${model.officialReportingPortalUrl}`,

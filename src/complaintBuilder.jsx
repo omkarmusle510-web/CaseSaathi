@@ -60,6 +60,7 @@ export function ComplaintBuilderView({
   const [recipient, setRecipient] = useState("");
   const [incidentDates, setIncidentDates] = useState("");
   const [reportingDetails, setReportingDetails] = useState(EMPTY_REPORTING_DETAILS);
+  const [declarationConfirmed, setDeclarationConfirmed] = useState(false);
   const [selectedEvidenceIds, setSelectedEvidenceIds] = useState([]);
   const [pdfExportState, setPdfExportState] = useState(null);
   const [, setPreviewTick] = useState(0);
@@ -78,8 +79,8 @@ export function ComplaintBuilderView({
   );
 
   const generatedDraft = useMemo(
-    () => buildChronologyDraft({ selectedCase, incidents, events }),
-    [selectedCase, incidents, events],
+    () => buildChronologyDraft({ selectedCase, incidents }),
+    [selectedCase, incidents],
   );
 
   useEffect(() => {
@@ -93,6 +94,7 @@ export function ComplaintBuilderView({
       setSelectedEvidenceIds(evidence.map((item) => item.evidence_id));
       // Do not persist sensitive reporting details in localStorage or carry across cases.
       setReportingDetails(EMPTY_REPORTING_DETAILS);
+      setDeclarationConfirmed(false);
       setPdfExportState(null);
     }
   }, [selectedCaseId, generatedDraft, statementCaseId, evidence]);
@@ -111,6 +113,7 @@ export function ComplaintBuilderView({
       statement,
       userStatement,
       reportingDetails,
+      declarationConfirmed,
     }),
     [
       selectedCase,
@@ -125,6 +128,7 @@ export function ComplaintBuilderView({
       statement,
       userStatement,
       reportingDetails,
+      declarationConfirmed,
     ],
   );
 
@@ -143,6 +147,7 @@ export function ComplaintBuilderView({
     setRecipient("");
     setIncidentDates("");
     setReportingDetails(EMPTY_REPORTING_DETAILS);
+    setDeclarationConfirmed(false);
     setSelectedEvidenceIds(evidence.map((item) => item.evidence_id));
     setPdfExportState(null);
   }
@@ -166,6 +171,7 @@ export function ComplaintBuilderView({
         statement,
         userStatement,
         reportingDetails,
+        declarationConfirmed,
         generatedAt: new Date(),
       });
       const { generateComplaintPdf } = await import("./lib/complaintPdf.js");
@@ -196,6 +202,7 @@ export function ComplaintBuilderView({
         statement,
         userStatement,
         reportingDetails,
+        declarationConfirmed,
         generatedAt: new Date(),
       });
       const blob = new Blob([composeDraftText(freshModel)], { type: "text/plain;charset=utf-8" });
@@ -267,7 +274,11 @@ export function ComplaintBuilderView({
 
                 <details className="reporting-details-collapse">
                   <summary>Additional reporting details (optional)</summary>
-                  <p className="panel-subtitle reporting-details-hint">Optional details aligned with police or NCRP reporting. Nothing is auto-filled from your account email or persisted in browser storage.</p>
+                  <p className="panel-subtitle reporting-details-hint">
+                    {documentModel.additionalReporting.hasAny
+                      ? "Optional details aligned with police or NCRP reporting. Nothing is auto-filled from your account email or persisted in browser storage."
+                      : "No additional reporting details provided. Include relevant information where available."}
+                  </p>
 
                   <div className="reporting-subgroup">
                     <h3>A. Complainant contact</h3>
@@ -438,6 +449,14 @@ export function ComplaintBuilderView({
                   <LocalIcon name="alert" size={15} />
                   <span>Confirm the dates, names, attachments, and every statement. Unknown details are better left marked uncertain than guessed.</span>
                 </div>
+                <label className="evidence-choice declaration-confirmation">
+                  <input
+                    type="checkbox"
+                    checked={declarationConfirmed}
+                    onChange={(event) => setDeclarationConfirmed(event.target.checked)}
+                  />
+                  <span>{documentModel.declaration.text}</span>
+                </label>
 
                 {documentModel.reviewFlags.length ? (
                   <div className="flag-list review-flags-block" aria-label="Review flags">
@@ -607,10 +626,12 @@ export function ComplaintBuilderView({
 
                 <div className="doc-section doc-declaration">
                   <h3>Declaration &amp; notice</h3>
-                  <p>{documentModel.declaration.text}</p>
+                  {documentModel.declaration.confirmed ? <p>{documentModel.declaration.text}</p> : null}
                   <div className="doc-signature-grid">
                     <div><span>Signature</span><strong>______________________</strong></div>
                     <div><span>Name</span><strong>{documentModel.declaration.signatoryName || "______________________"}</strong></div>
+                    <div><span>Date</span><strong>______________________</strong></div>
+                    <div><span>Place</span><strong>______________________</strong></div>
                   </div>
                   <p className="doc-disclaimer">{documentModel.disclaimer}</p>
                 </div>
