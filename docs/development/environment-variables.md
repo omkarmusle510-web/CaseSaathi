@@ -34,3 +34,11 @@ The server-side names currently represented by `.env.example` include:
 Configure these with the Supabase secrets mechanism for deployed functions or
 an ignored local server environment. The browser never calls Tavily, Google
 Drive, NVIDIA, or Groq directly.
+
+## Local knowledge ingestion tools
+
+`scripts/ingest_knowledge.py` reads `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+and the embedding variables (`ZENOM_EMBEDDING_*`, `NVIDIA_API_KEY`, or
+`GEMINI_API_KEY`) from the server environment or ignored local `.env` during
+`--index-existing`. Optionally set `TESSERACT_CMD` if `tesseract` is installed
+outside standard system paths when running PDF OCR fallback during `--extract`.

@@ -962,5 +962,110 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'renders RETRIEVED PASSAGES instead of NO SUPPORTING SOURCES on citation_audit_failed or provider_error when citations are present',
+        (WidgetTester tester) async {
+      for (final failureStatus in <String>[
+        'citation_audit_failed',
+        'provider_error',
+        'invalid_provider_output',
+      ]) {
+        final repository = _FakeSafePathRepository()
+          ..nextResult = LegalNavigatorResult.fromJson(<String, dynamic>{
+            'query': 'What does Section 66E say?',
+            'triage': <String, dynamic>{
+              'blocked': false,
+              'decision': 'allow',
+            },
+            'answer': <String, dynamic>{
+              'status': failureStatus,
+              'answer_type': 'abstention',
+              'text': null,
+              'summary': null,
+              'important_limitations': <String>[
+                'Generated summary withheld pending verification.',
+              ],
+              'claims': <dynamic>[],
+            },
+            'citations': <dynamic>[
+              <String, dynamic>{
+                'citation_id': 'C1',
+                'chunk_id': 'chunk-66e',
+                'source_id': 'src-it-act',
+                'source_kind': 'approved_knowledge',
+                'source_tier': 'curated_official',
+                'verification_status': 'approved_corpus',
+                'approval_status': 'approved',
+                'source_quality': 'official_primary',
+                'title': 'Information Technology Act, 2000',
+                'section': 'Section 66E',
+                'source_url':
+                    'https://www.indiacode.nic.in/handle/123456789/1999',
+                'publisher': 'India Code',
+                'quote': 'Punishment for violation of privacy.',
+              },
+            ],
+            'retrieval': <String, dynamic>{
+              'status': 'hybrid_rrf',
+              'count': 1,
+              'sufficiency_status': 'sufficient',
+            },
+            'warnings': <String>[
+              'Answer generation failed checks; retrieved passages shown for review.',
+            ],
+          });
+        final controller = _unlockedController(repository);
+
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: ValueKey<String>(failureStatus),
+            child: _wrapSafePath(controller),
+          ),
+        );
+        await tester.enterText(
+          find.byType(TextField),
+          'What does Section 66E say?',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Explore guidance'));
+        await tester.pumpAndSettle();
+
+        final listView = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.text('RETRIEVED PASSAGES'),
+          200,
+          scrollable: listView,
+        );
+
+        expect(find.text('RETRIEVED PASSAGES'), findsOneWidget);
+        expect(find.text('Retrieved passages for review'), findsOneWidget);
+        expect(find.text('NO SUPPORTING SOURCES'), findsNothing);
+        expect(
+          find.text(
+            'Answer generation is unavailable or returned without valid source references. Review the retrieved passages below.',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.text('External sources consulted'),
+          200,
+          scrollable: listView,
+        );
+        expect(find.text('External sources consulted'), findsOneWidget);
+        expect(find.text('Information Technology Act, 2000'), findsOneWidget);
+        expect(
+          find.text('Punishment for violation of privacy.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Answer generation failed checks; retrieved passages shown for review.',
+          ),
+          findsOneWidget,
+        );
+      }
+    });
   });
 }

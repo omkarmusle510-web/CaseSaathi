@@ -482,3 +482,113 @@ test("strengthened auditGeneratedClaims checks sections, dates, deadlines, audie
   assert.equal(partialWithhold.claims.length, 1);
   assert.equal(partialWithhold.withheld_claims.length, 1);
 });
+
+test("auditGeneratedClaims normalizes subsection formatting and rejects conflicting provision commencement_status", () => {
+  const ctx: CitationContext[] = [
+    {
+      chunk_id: "zk_bns78_2",
+      source_id: "doc_bns",
+      title: "Bharatiya Nyaya Sanhita, 2023",
+      source_tier: "curated_official",
+      source_quality: "official_primary",
+      section_ref: "Section 78(2)",
+      commencement_status: "in_force",
+      content: "Section 78 (2) prescribes punishment for stalking on first and subsequent conviction.",
+    },
+    {
+      chunk_id: "zk_bns78_split",
+      source_id: "doc_bns",
+      title: "Bharatiya Nyaya Sanhita, 2023",
+      source_tier: "curated_official",
+      source_quality: "official_primary",
+      section_ref: "Section 78",
+      commencement_status: "in_force",
+      content: "Section 78 defines stalking. (2) Whoever commits the offence of stalking shall be punished.",
+    },
+    {
+      chunk_id: "zk_it66a",
+      source_id: "doc_it",
+      title: "Information Technology Act, 2000",
+      source_tier: "curated_official",
+      source_quality: "official_primary",
+      section_ref: "Section 66A",
+      commencement_status: "repealed",
+      content: "Section 66A of the IT Act was struck down and omitted by Jan Vishwas Act 2023.",
+    },
+    {
+      chunk_id: "zk_dpdp_future",
+      source_id: "doc_dpdp",
+      title: "Digital Personal Data Protection Rules, 2025",
+      source_tier: "curated_official",
+      source_quality: "official_primary",
+      section_ref: "Rule 8",
+      commencement_status: "future_commencement",
+      effective_from: "2027-05-13",
+      as_of_date: "2026-12-08",
+      content: "Rule 8 security safeguards commence on 2027-05-13.",
+    },
+  ];
+
+  // Subsection matching works cleanly for "Section 78 (2)" and split "Section 78 ... (2)"
+  const subMatch = auditGeneratedClaims(
+    {
+      summary: "Section 78(2) prescribes punishment for stalking.",
+      claims: [
+        { text: "Section 78(2) prescribes punishment for stalking.", citation_ids: ["zk_bns78_2"] },
+        { text: "Section 78(2) states whoever commits stalking shall be punished.", citation_ids: ["zk_bns78_split"] },
+      ],
+    },
+    ctx,
+  );
+  assert.equal(subMatch.valid, true);
+  assert.equal(subMatch.claims.length, 2);
+
+  // Wrong subsection 78(9) still fails with subsection_number_mismatch
+  const wrongSub = auditGeneratedClaims(
+    {
+      summary: "Section 78(9) applies.",
+      claims: [{ text: "Section 78(9) prescribes punishment for stalking.", citation_ids: ["zk_bns78_split"] }],
+    },
+    ctx,
+  );
+  assert.equal(wrongSub.valid, false);
+  assert.ok(wrongSub.failures.some((f) => f.includes("subsection_number_mismatch")));
+
+  // Conflicting commencement_status on applicable_provisions is withheld, while omitted status inherits authoritative status
+  const provAudit = auditGeneratedClaims(
+    {
+      summary: "Section 66A was omitted while Section 78(2) is in force.",
+      applicable_provisions: [
+        {
+          provision: "Section 66A",
+          act: "IT Act, 2000",
+          summary: "Section 66A was struck down and omitted by Jan Vishwas Act 2023.",
+          commencement_status: "in_force",
+          citation_ids: ["zk_it66a"],
+        },
+        {
+          provision: "Rule 8",
+          act: "DPDP Rules, 2025",
+          summary: "Rule 8 security safeguards commence on 2027-05-13.",
+          commencement_status: "in_force",
+          citation_ids: ["zk_dpdp_future"],
+        },
+        {
+          provision: "Section 78(2)",
+          act: "BNS, 2023",
+          summary: "Section 78(2) prescribes punishment for stalking.",
+          commencement_status: "unknown",
+          citation_ids: ["zk_bns78_2"],
+        },
+      ],
+      claims: [{ text: "Section 78(2) prescribes punishment for stalking.", citation_ids: ["zk_bns78_2"] }],
+    },
+    ctx,
+  );
+  assert.equal(provAudit.valid, true);
+  assert.equal(provAudit.applicable_provisions.length, 1);
+  assert.equal(provAudit.applicable_provisions[0].provision, "Section 78(2)");
+  assert.equal(provAudit.applicable_provisions[0].commencement_status, "in_force");
+  assert.equal(provAudit.withheld_provisions.length, 2);
+  assert.ok(provAudit.withheld_provisions.every((w) => w.reason === "commencement_status_conflict"));
+});

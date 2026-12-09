@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx --test tests/storage.test.ts tests/google_drive_oauth.test.ts tests/legal_research.test.ts tests/app_lock.test.ts tests/llm_config.test.ts tests/notification_jobs.test.ts tests/notification_ui.test.ts tests/security_recovery.test.ts tests/emergency_location.test.ts"
+    "test": "tsx --test tests/storage.test.ts tests/google_drive_oauth.test.ts tests/legal_research.test.ts tests/legal_navigator_pipeline.test.ts tests/app_lock.test.ts tests/llm_config.test.ts tests/notification_jobs.test.ts tests/notification_ui.test.ts tests/security_recovery.test.ts tests/emergency_location.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

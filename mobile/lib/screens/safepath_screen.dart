@@ -465,7 +465,7 @@ class _AnswerPanel extends StatelessWidget {
     final isAbstention = !isGeneralGuidance &&
         (answer.status == 'no_supporting_sources' ||
             answer.status == 'abstention' ||
-            answer.answerType == 'abstention' ||
+            (answer.answerType == 'abstention' && result.citations.isEmpty) ||
             (result.retrieval.status == 'no_matches' &&
                 result.citations.isEmpty &&
                 !answer.hasStructuredSections));

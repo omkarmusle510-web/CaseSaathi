@@ -544,9 +544,51 @@ class LegalChunkingAndIdempotentIndexingTests(unittest.TestCase):
         self.assertEqual(by_key["maharashtra-cyber-portal"].audience_scope, "law_enforcement_and_legal_aid")
         self.assertEqual(by_key["maharashtra-slsa-legal-aid"].jurisdiction, "Maharashtra")
         self.assertEqual(by_key["it-act-2000-indiacode"].provision_overrides[1].commencement_status, "repealed")
+        self.assertEqual(
+            [(o.provision_number, o.commencement_status, o.effective_to) for o in by_key["it-act-2000-collection"].provision_overrides],
+            [(o.provision_number, o.commencement_status, o.effective_to) for o in by_key["it-act-2000-indiacode"].provision_overrides],
+        )
+        fake_collection_html = (
+            b'<html><body><a href="https://www.meity.gov.in/static/it_act_2000.pdf">Information Technology Act 2000 PDF</a></body></html>'
+        )
+        with patch.object(ingest, "request_bytes", return_value=(fake_collection_html, "text/html", by_key["it-act-2000-collection"].source_url, None)):
+            children = ingest.resolve_collection_links(by_key["it-act-2000-collection"])
+        self.assertEqual(len(children), 1)
+        self.assertEqual(ingest.resolve_provision_commencement(children[0], "section", "66A")[:3], ("2009-10-27", "2015-03-24", "repealed"))
+        self.assertEqual(ingest.resolve_provision_commencement(children[0], "section", "43A")[:3], ("2009-10-27", "2027-05-12", "in_force"))
         self.assertEqual(by_key["sc-shreya-singhal-2015"].audience_scope, "judicial_precedent")
         self.assertEqual(by_key["sc-puttaswamy-privacy-2017"].audience_scope, "judicial_precedent")
         self.assertEqual(by_key["sc-arjun-panditrao-khotkar-2020"].audience_scope, "judicial_precedent")
+
+    def test_upsert_provisions_deduplicates_duplicate_identity_tuples_in_batch(self) -> None:
+        spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item(key="dup-act"))
+        pages = [
+            {
+                "page": 1,
+                "text": (
+                    "66E. Privacy.—Whoever captures private images.\n"
+                    "66E. Privacy.—Whoever captures private images."
+                ),
+            }
+        ]
+        provs = ingest.parse_legal_provisions(spec, pages)
+        self.assertEqual([p.provision_key for p in provs], ["dup-act:section:66E::", "dup-act:section:66E::#dup2"])
+        posted_batches: list[list[dict[str, object]]] = []
+
+        def fake_rest(method: str, url: str, key: str, payload: object, query: str = "") -> object:
+            if method == "GET":
+                return []
+            if method == "POST":
+                assert isinstance(payload, list)
+                posted_batches.append(payload)
+                return [{"id": f"prov-{i}"} for i, _ in enumerate(payload)]
+            return []
+
+        key_to_id = ingest.upsert_provisions(provs, "doc-1", "https://example.supabase.co", "service-key", rest_fn=fake_rest)
+        self.assertEqual(len(posted_batches), 1)
+        self.assertEqual(len(posted_batches[0]), 1)
+        self.assertEqual(key_to_id["dup-act:section:66E::"], "prov-0")
+        self.assertEqual(key_to_id["dup-act:section:66E::#dup2"], "prov-0")
 
 
 if __name__ == "__main__":

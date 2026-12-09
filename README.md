@@ -23,9 +23,10 @@ configuration are supplied.
 - Website: <https://zenom.vercel.app/>
 - Android download: not published in the repository; do not treat a debug APK
   or an unverified URL as a release download.
-- Live Google Drive uploads, generated legal answers, OCR, transcription,
-  continuous location tracking, and external emergency messaging are not
-  claimed here.
+- Live Google Drive uploads, live production SafePath answer/embedding
+  availability without configured server credentials and indexed database
+  state, OCR/transcription on user-uploaded private evidence, continuous
+  location tracking, and external emergency messaging are not claimed here.
 
 See [features and limitations](./docs/product/features-and-limitations.md) for
 the verified capability matrix.
@@ -51,8 +52,14 @@ for qualified legal or safety advice.
 - Private Supabase Storage as the default evidence destination.
 - Optional Google Drive provider adapters behind server policy, authorization,
   administrator controls, and explicit per-upload consent.
-- Legal Navigator retrieval from the approved corpus, with bounded optional
-  question-specific research and citation auditing.
+- SafePath / Legal Navigator: question-first 19-intent classification (with
+  optional `Auto-detect` topic hint and PII redaction), 7-stage hybrid RRF +
+  statutory provision + sibling/parent context retrieval (`2048`-dimensional
+  NVIDIA Nemotron-3 default embeddings), adaptive structured responses,
+  conditional Tavily web research constrained by an explicit official-source
+  host allowlist across 4 trust levels (`curated_official`, `live_official`,
+  `secondary_context`, `internal_guidance`), strengthened citation/provision
+  auditing, and a Flutter `"External sources consulted"` UI.
 - Trusted Circle linking, app PIN/unlock state, emergency event creation, and
   authenticated in-app notification rows.
 - One-shot recent location snapshots after permission and consent; no live
@@ -60,8 +67,11 @@ for qualified legal or safety advice.
 
 ### Planned, optional, or unverified
 
-- OCR, transcription, vision, multimodal extraction, and derived artifacts are
-  bounded later phases.
+- OCR, transcription, vision, multimodal extraction, and derived artifacts for
+  user-uploaded private case evidence remain bounded later phases (only
+  legal-corpus PDF ingestion in `scripts/ingest_knowledge.py` performs
+  page-level `pypdfium2` + `pytesseract` OCR fallback, gated behind manual
+  review when confidence is below threshold).
 - A public Android release is not verified.
 - No external SMS, WhatsApp, push, or guaranteed emergency-service delivery is
   configured.
@@ -118,11 +128,19 @@ See the [evidence lifecycle](./docs/architecture/evidence-lifecycle.mmd) and
   `url_launcher`
 - Backend: Supabase Auth, PostgreSQL, Storage, RLS, TypeScript/Deno Edge
   Functions
-- Research: approved local corpus, NVIDIA 2048-dimensional embeddings by
-  default, optional Gemini embedding configuration, optional Tavily research,
-  and separately configured answer generation
-- Tests: Node test runner through `tsx`, Python tests for the preserved
-  foundation, and Flutter tests under `mobile/test/`
+- SafePath corpus & research: externalized legal catalog
+  ([`data/legal_sources.json`](./data/legal_sources.json) validated against
+  [`data/legal_sources.schema.json`](./data/legal_sources.schema.json), 37
+  entries), legal-aware provision parsing and chunking
+  (`scripts/ingest_knowledge.py` with `pypdf`/`pypdfium2` + `pytesseract` PDF
+  OCR fallback), PostgreSQL hybrid RRF and `legal_provisions` RPCs
+  (`2048`-dimensional NVIDIA Nemotron-3 embeddings by default, explicit Gemini
+  `2048`-dim adapter), conditional Tavily live-official web verification, and
+  Groq/NVIDIA structured answer generation with claim/provision auditing
+- Tests: Node test runner through `tsx` (`npm test`), Python `unittest` suites
+  for catalog/ingestion (`tests/test_ingest_embeddings.py`,
+  `tests/test_catalog_and_ingestion.py`) and the preserved foundation, and
+  Flutter tests under `mobile/test/`
 
 ## Repository structure
 
@@ -130,11 +148,12 @@ See the [evidence lifecycle](./docs/architecture/evidence-lifecycle.mmd) and
 | --- | --- |
 | [`src/`](./src/) | Supported React/Vite client and browser API adapters |
 | [`mobile/`](./mobile/) | Flutter client, native configuration, and mobile tests |
+| [`data/`](./data/) | Curated SafePath legal source catalog (`legal_sources.json`), JSON Schema (`legal_sources.schema.json`), and reference JSON files |
 | [`supabase/functions/`](./supabase/functions/) | Authenticated Edge Functions and shared server modules |
-| [`supabase/migrations/`](./supabase/migrations/) | Ordered database, RLS, storage, security, and notification migrations |
-| [`tests/`](./tests/) | Supported TypeScript tests plus preserved Python foundation tests |
-| [`scripts/`](./scripts/) | Knowledge ingestion utilities |
-| [`knowledge/`](./knowledge/) | Approved legal corpus metadata and extracted documents |
+| [`supabase/migrations/`](./supabase/migrations/) | Ordered database, RLS, storage, security, knowledge/provision, and notification migrations |
+| [`tests/`](./tests/) | Supported TypeScript tests (`npm test`), Python catalog/ingestion tests, and preserved Python foundation tests |
+| [`scripts/`](./scripts/) | Knowledge catalog validation, PDF/HTML extraction, OCR fallback, provision parsing, and embedding indexing (`ingest_knowledge.py`) |
+| [`knowledge/`](./knowledge/) | SafePath internal guidance Markdown (`guidance/`), ingestion docs (`README.md`), and local gitignored extraction/manifest artifacts |
 | [`server/`](./server/) and [`zenom/`](./zenom/) | Earlier Python foundation; not the supported product backend |
 | [`docs/`](./docs/) | Maintainer and contributor documentation |
 

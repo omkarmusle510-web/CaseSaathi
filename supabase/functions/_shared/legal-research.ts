@@ -2297,7 +2297,25 @@ function extractExplicitSectionRefs(text: string): string[] {
 
 function sectionAppearsInText(sec: string, upperText: string): boolean {
   const escaped = sec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![A-Z0-9])${escaped}(?![A-Z0-9])`).test(upperText);
+  // Allow optional whitespace before parenthesized subsections, e.g. "78 (2)" matches "78(2)"
+  const flexibleSpace = escaped.replace(/\\\(/g, "\\s*\\(");
+  if (new RegExp(`(?<![A-Z0-9])${flexibleSpace}(?![A-Z0-9])`).test(upperText)) {
+    return true;
+  }
+  const parenIndex = sec.indexOf("(");
+  if (parenIndex > 0) {
+    const base = sec.slice(0, parenIndex);
+    const sub = sec.slice(parenIndex);
+    const baseEscaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const subEscaped = sub.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (
+      new RegExp(`(?<![A-Z0-9])${baseEscaped}(?![A-Z0-9])`).test(upperText) &&
+      new RegExp(`(?:^|[\\s.;:])${subEscaped}(?![A-Z0-9])`).test(upperText)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractExplicitYearsAndDates(text: string): { years: string[]; fullDates: string[] } {
@@ -2325,6 +2343,44 @@ function extractDeadlinesAndAmounts(text: string): string[] {
     items.add(`${m[1].replace(/,/g, "")}${m[2] ? ` ${m[2].toLowerCase().replace(/s$/, "")}` : ""}`);
   }
   return [...items];
+}
+
+function authoritativeCommencementStatus(cited: CitationContext[]): string | null {
+  const validStatuses = new Set([
+    "in_force",
+    "partially_commenced",
+    "future_commencement",
+    "superseded",
+    "repealed",
+    "guidance_active",
+  ]);
+  for (const c of cited) {
+    if (c.commencement_status === "repealed") return "repealed";
+    if (c.effective_to && c.as_of_date && c.as_of_date > c.effective_to) return "superseded";
+    if (c.commencement_status === "superseded") return "superseded";
+  }
+  for (const c of cited) {
+    if (c.effective_from && c.as_of_date && c.as_of_date < c.effective_from) return "future_commencement";
+    if (c.commencement_status === "future_commencement") return "future_commencement";
+  }
+  for (const c of cited) {
+    if (c.commencement_status && validStatuses.has(c.commencement_status)) {
+      return c.commencement_status;
+    }
+  }
+  return cited[0]?.commencement_status || null;
+}
+
+function formatSectionRef(sectionRef?: string | null, subsectionRef?: string | null): string | null {
+  const base = (sectionRef || "").trim();
+  const rawSub = (subsectionRef || "").trim();
+  if (!rawSub) return base || null;
+  const inner = rawSub.replace(/^\(+|\)+$/g, "").trim();
+  if (!inner) return base || null;
+  const normalizedSub = `(${inner})`;
+  if (!base) return normalizedSub;
+  if (base.toLowerCase().endsWith(normalizedSub.toLowerCase())) return base;
+  return `${base}${normalizedSub}`;
 }
 
 function passageFullText(chunk: CitationContext): string {
@@ -2571,20 +2627,46 @@ export function auditGeneratedClaims(
         withheldProvisions.push({ provision: prov.provision, reason: "official_primary_source_required" });
         continue;
       }
+      const authoritativeStatus = authoritativeCommencementStatus(cited);
+      const llmStatus = typeof prov.commencement_status === "string" && prov.commencement_status.trim()
+        ? prov.commencement_status.trim().toLowerCase()
+        : null;
+      const knownAllowedStatuses = new Set([
+        "in_force",
+        "partially_commenced",
+        "future_commencement",
+        "superseded",
+        "repealed",
+        "guidance_active",
+        "unknown",
+      ]);
+      if (
+        llmStatus &&
+        authoritativeStatus &&
+        authoritativeStatus !== "unknown" &&
+        llmStatus !== "unknown" &&
+        llmStatus !== authoritativeStatus
+      ) {
+        withheldProvisions.push({ provision: prov.provision, reason: "commencement_status_conflict" });
+        continue;
+      }
       const check = claimHasSectionAndFactSupport(`${prov.provision} ${prov.act}: ${prov.summary}`, cited);
       if (!check.ok) {
         withheldProvisions.push({ provision: prov.provision, reason: check.failure || `provision_${index + 1}_unsupported` });
         continue;
       }
+      const resolvedCommencement =
+        authoritativeStatus && authoritativeStatus !== "unknown"
+          ? authoritativeStatus
+          : llmStatus && knownAllowedStatuses.has(llmStatus)
+            ? llmStatus
+            : authoritativeStatus;
       const chunkIds = cited.map((c) => c.chunk_id);
       auditedProvisions.push({
         provision: prov.provision.trim(),
         act: prov.act.trim(),
         summary: stripCitationTokens(prov.summary.trim()),
-        commencement_status:
-          typeof prov.commencement_status === "string" && prov.commencement_status.trim()
-            ? prov.commencement_status.trim()
-            : cited[0]?.commencement_status || null,
+        commencement_status: resolvedCommencement,
         citation_ids: chunkIds,
         citation_chunk_ids: chunkIds,
       });
@@ -2752,7 +2834,7 @@ export function rankedChunkToAnswerChunk(chunk: RankedCorpusCandidate): AnswerCh
     version: chunk.version ?? null,
     publication_date: chunk.publication_date ?? null,
     retrieved_at: null,
-    section_ref: chunk.subsection_ref ? `${chunk.section_ref || ""} (${chunk.subsection_ref})`.trim() : chunk.section_ref ?? null,
+    section_ref: formatSectionRef(chunk.section_ref, chunk.subsection_ref),
     chapter_ref: chunk.chapter_ref ?? null,
     heading: chunk.heading ?? null,
     page_start: chunk.page_start ?? null,

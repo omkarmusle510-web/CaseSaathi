@@ -543,3 +543,72 @@ test("pipeline preserves phased commencement status across DPDP 2025/2026/2027 d
   assert.equal(result.answer.claims.length, 1);
   assert.match(result.answer.claims[0].text, /Rule 4/);
 });
+
+test("pipeline formats parenthesized subsection_ref without double parens and enforces authoritative provision commencement_status", async () => {
+  const bnsSubChunk = makeChunk({
+    chunk_id: "zk_bns78_sub2",
+    document_id: "doc-bns",
+    title: "Bharatiya Nyaya Sanhita, 2023",
+    section_ref: "Section 78",
+    subsection_ref: "(2)",
+    commencement_status: "in_force",
+    content: "Whoever commits the offence of stalking under Section 78(2) shall be punished on first conviction.",
+  });
+  const repealed66aChunk = makeChunk({
+    chunk_id: "zk_it66a_rep",
+    document_id: "doc-it",
+    title: "Information Technology Act, 2000",
+    section_ref: "Section 66A",
+    commencement_status: "repealed",
+    content: "Section 66A was struck down and formally omitted by Jan Vishwas Act 2023.",
+  });
+
+  const result = await executeLegalNavigatorPipeline(
+    {
+      query: "What does Section 78(2) of BNS say about stalking?",
+      jurisdiction: "India",
+    },
+    {
+      webResearchEnabled: false,
+      searchChunksV3: async () => [bnsSubChunk, repealed66aChunk],
+      generateAnswer: async () => ({
+        model: "openai/gpt-oss-120b",
+        content: JSON.stringify({
+          answer_type: "legal",
+          summary: "Section 78(2) of the BNS punishes the offence of stalking.",
+          applicable_provisions: [
+            {
+              provision: "Section 78(2)",
+              act: "BNS, 2023",
+              summary: "Whoever commits stalking under Section 78(2) shall be punished on first conviction.",
+              commencement_status: "unknown",
+              citation_ids: ["zk_bns78_sub2"],
+            },
+            {
+              provision: "Section 66A",
+              act: "IT Act, 2000",
+              summary: "Section 66A was struck down and formally omitted by Jan Vishwas Act 2023.",
+              commencement_status: "in_force",
+              citation_ids: ["zk_it66a_rep"],
+            },
+          ],
+          claims: [
+            {
+              text: "Whoever commits stalking under Section 78(2) shall be punished on first conviction.",
+              citation_ids: ["zk_bns78_sub2"],
+            },
+          ],
+        }),
+      }),
+    },
+  );
+
+  const bnsCitation = result.citations.find((c) => c.chunk_id === "zk_bns78_sub2");
+  assert.ok(bnsCitation);
+  assert.equal(bnsCitation.section, "Section 78(2)");
+  assert.doesNotMatch(bnsCitation.section, /\(\(/);
+  assert.equal(result.answer.status, "grounded");
+  assert.equal(result.answer.applicable_provisions.length, 1);
+  assert.equal(result.answer.applicable_provisions[0].provision, "Section 78(2)");
+  assert.equal(result.answer.applicable_provisions[0].commencement_status, "in_force");
+});

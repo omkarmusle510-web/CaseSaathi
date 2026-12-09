@@ -264,7 +264,61 @@
       "it-rules-2021-february-2026"
     ],
     "review_status": "verified",
-    "provision_overrides": [],
+    "provision_overrides": [
+      {
+        "provision_type": "section",
+        "provision_number": "43A",
+        "effective_from": "2009-10-27",
+        "effective_to": "2027-05-12",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) (IT Amendment Act 2008); scheduled for omission on 2027-05-13 by DPDP Act s.44(2) / G.S.R. 843(E)",
+        "notes": "Remains in force as of 2026-12-08 until DPDP Act s.44(2) commences on 2027-05-13."
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "66A",
+        "effective_from": "2009-10-27",
+        "effective_to": "2015-03-24",
+        "commencement_status": "repealed",
+        "commencement_notification": "Struck down in Shreya Singhal v. Union of India (2015-03-24); formally omitted by Jan Vishwas Act 2023 vide S.O. 4745(E) effective 2023-11-30",
+        "notes": "Unconstitutional and omitted; must not be cited as an active offence."
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "66E",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) (Act No. 10 of 2009)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "67A",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) (Act No. 10 of 2009)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "70B",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E) / S.O. 2690(E) (Act No. 10 of 2009)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "72A",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E); civil penalty amended by Jan Vishwas Act 2023 vide S.O. 4745(E) (2023-11-30)"
+      },
+      {
+        "provision_type": "section",
+        "provision_number": "79",
+        "effective_from": "2009-10-27",
+        "commencement_status": "in_force",
+        "commencement_notification": "S.O. 2689(E); read down in Shreya Singhal v. Union of India (2015-03-24)"
+      }
+    ],
     "metadata": {
       "child_key": "information-technology-act-2000"
     }

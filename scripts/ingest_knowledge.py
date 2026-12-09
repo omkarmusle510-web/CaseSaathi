@@ -2333,6 +2333,7 @@ def upsert_provisions(
 
     for batch_group in (parents, mid_level, clauses):
         to_insert: list[tuple[ProvisionRecord, dict[str, Any]]] = []
+        pending_aliases: dict[tuple[str, str, str, str, str, str], list[str]] = {}
         for prov in batch_group:
             parent_id = key_to_id.get(prov.parent_provision_key) if prov.parent_provision_key else None
             payload = _provision_db_payload(prov, document_id, parent_id)
@@ -2354,7 +2355,12 @@ def upsert_provisions(
                     },
                     f"?id=eq.{existing_id}",
                 )
+            elif ident in pending_aliases:
+                # Duplicate identity tuple within the same batch would fail ON CONFLICT DO UPDATE;
+                # skip duplicate insert and map all alias provision_keys to the single inserted id.
+                pending_aliases[ident].append(prov.provision_key)
             else:
+                pending_aliases[ident] = [prov.provision_key]
                 to_insert.append((prov, payload))
 
         for start in range(0, len(to_insert), 100):
@@ -2372,8 +2378,10 @@ def upsert_provisions(
                 prov_id = row.get("id")
                 if not prov_id:
                     raise RuntimeError(f"legal_provisions insert missing id for {prov.provision_key}")
-                key_to_id[prov.provision_key] = prov_id
-                existing_map[_provision_identity_tuple(payload)] = prov_id
+                ident = _provision_identity_tuple(payload)
+                for alias_key in pending_aliases.get(ident, [prov.provision_key]):
+                    key_to_id[alias_key] = prov_id
+                existing_map[ident] = prov_id
 
     return key_to_id
 
