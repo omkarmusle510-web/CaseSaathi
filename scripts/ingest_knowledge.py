@@ -33,7 +33,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
 try:
@@ -82,8 +82,12 @@ GUIDANCE_DIR = KNOWLEDGE / "guidance"
 MANIFEST_PATH = KNOWLEDGE / "manifest.json"
 RETRIEVAL_DATE = date.today().isoformat()
 CHUNKING_VERSION = "legal-aware-provisions-v2"
-USER_AGENT = "CaseSaathiKnowledgeIngest/2.0 (+https://casesaathi.local; official-source-retrieval)"
-CURL_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 CaseSaathiIngest/2.1"
+CURL_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+LEGACY_GOV_TLS_HOSTS = {"cybercrime.gov.in"}
+MEITY_CMS_APIKEY = "4bW5t13453pa"
+HTTP_MAX_RETRIES = 2
+HTTP_RETRY_STATUSES = {429, 500, 502, 503, 504}
 EMBEDDING_DIMENSIONS = 2048
 DEFAULT_EMBEDDING_PROVIDER = "nvidia"
 DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b"
@@ -309,7 +313,10 @@ def load_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
-DOTENV = load_dotenv(ROOT / ".env")
+DOTENV = {
+    **load_dotenv(ROOT / ".env"),
+    **load_dotenv(ROOT / ".env.local"),
+}
 
 
 def env(name: str, default: Optional[str] = None) -> Optional[str]:
@@ -326,12 +333,20 @@ def sha256_text(value: str) -> str:
 
 def canonicalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.split("\n")]
     return "\n".join(lines).strip()
 
 
+def normalize_match_text(text: str) -> str:
+    """Collapse Unicode compatibility forms, whitespace, line breaks, and control chars for matching."""
+    cleaned = unicodedata.normalize("NFKC", text or "")
+    cleaned = re.sub(r"[\x00-\x1f\x7f\s]+", " ", cleaned).strip()
+    return cleaned.casefold()
+
+
 def canonicalize_url(url: str) -> str:
-    """Normalize https:// and workspace:// URLs and strip tracking parameters."""
+    """Normalize https:// and workspace:// URLs, percent-encode paths, and strip tracking params."""
     raw = (url or "").strip()
     if not raw:
         raise ValueError("URL cannot be empty")
@@ -347,7 +362,8 @@ def canonicalize_url(url: str) -> str:
         raise ValueError(f"URL is missing a host: {url}")
     port = parsed.port
     netloc = f"{host}:{port}" if port and port != 443 else host
-    path = re.sub(r"/{2,}", "/", parsed.path or "/")
+    raw_path = re.sub(r"/{2,}", "/", parsed.path or "/")
+    path = quote(unquote(raw_path), safe="/:@-._~!$&'()*+,;=")
     filtered_query = [
         (key, value)
         for key, value in parse_qsl(parsed.query, keep_blank_values=True)
@@ -573,39 +589,292 @@ def assess_source_freshness(
     }
 
 
-def request_bytes(url: str, *, referer: Optional[str] = None) -> tuple[bytes, str, str, Optional[str]]:
+class HttpFetchError(RuntimeError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: Optional[int] = None,
+        content_type: str = "",
+        final_url: str = "",
+        extraction_status: str = "failed_transport",
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.content_type = content_type
+        self.final_url = final_url
+        self.extraction_status = extraction_status
+
+
+_LAST_HTTP_META: dict[str, dict[str, Any]] = {}
+
+
+def extract_pdf_bytes(body: bytes) -> tuple[bytes, int]:
+    """Locate %PDF- signature within the first 1024 bytes and trim leading BOM/junk bytes."""
+    if not body:
+        return b"", -1
+    idx = body[:1024].find(b"%PDF-")
+    if idx == -1:
+        return b"", -1
+    return body[idx:], idx
+
+
+def detect_html_error_or_challenge(body: bytes, http_status: Optional[int] = None) -> Optional[str]:
+    """Identify HTML error pages, WAF/Cloudflare challenges, or anti-bot stubs."""
+    if not body:
+        return "empty response body"
+    prefix = body[:4096].decode("utf-8", "replace").casefold()
+    stripped = prefix.lstrip()
+    is_html = stripped.startswith(("<!doctype", "<html", "<head", "<body"))
+    if http_status is not None and http_status >= 400:
+        return f"HTTP {http_status} error page"
+    if not is_html:
+        return None
+    challenge_markers = (
+        "attention required! | cloudflare",
+        "cf-browser-verification",
+        "checking your browser before accessing",
+        "just a moment...",
+        "access denied",
+        "request blocked",
+        "page not found",
+        "404 not found",
+        "error 404",
+        "the requested url was not found",
+        "service temporarily unavailable",
+    )
+    for marker in challenge_markers:
+        if marker in stripped:
+            return f"HTML error or anti-bot challenge ({marker})"
+    return None
+
+
+def looks_like_pdf(body: bytes, content_type: str = "") -> bool:
+    """Validate PDF signature (%PDF- within first 1024 bytes) and reject disguised HTML."""
+    if not body:
+        return False
+    stripped = body[:512].lstrip().lower()
+    if stripped.startswith((b"<!doctype", b"<html", b"<head", b"<body", b"<?xml")):
+        return False
+    _, idx = extract_pdf_bytes(body)
+    return idx != -1
+
+
+def _is_transient_fetch_error(exc: Exception) -> bool:
+    if isinstance(exc, HttpFetchError) and exc.status_code in HTTP_RETRY_STATUSES:
+        return True
+    if isinstance(exc, HTTPError) and exc.code in HTTP_RETRY_STATUSES:
+        return True
+    msg = str(exc).casefold()
+    return any(tok in msg for tok in ("429", "502", "503", "504", "reset by peer", "could not resolve host", "getaddrinfo failed"))
+
+
+def _curl_fetch(url: str, *, referer: Optional[str] = None, allow_insecure_tls: bool = False, timeout: int = 60) -> tuple[bytes, int, str, str]:
+    curl_args = [
+        "curl.exe", "-sS", "-L",
+        "--connect-timeout", "10",
+        "--speed-limit", "512",
+        "--speed-time", "15",
+        "--max-time", str(timeout),
+        "-A", CURL_USER_AGENT,
+        "-H", "Accept: application/pdf,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "-H", "Accept-Language: en-IN,en-US;q=0.9,en;q=0.8",
+        "-w", "\n__CURL_META__%{http_code}|%{content_type}|%{url_effective}",
+    ]
+    if referer:
+        curl_args.extend(["-e", referer])
+    elif "mha.gov.in" in url:
+        curl_args.extend(["-e", "https://www.mha.gov.in/"])
+    if allow_insecure_tls:
+        curl_args.append("-k")
+    curl_args.append(url)
+    proc = subprocess.run(curl_args, capture_output=True, timeout=timeout + 15)
+    raw = proc.stdout or b""
+    marker = b"\n__CURL_META__"
+    idx = raw.rfind(marker)
+    if idx == -1:
+        stderr_txt = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        raise HttpFetchError(stderr_txt or f"curl exited with code {proc.returncode}", final_url=url)
+    body = raw[:idx]
+    meta_parts = raw[idx + len(marker):].decode("utf-8", "replace").strip().split("|", 2)
+    status_code = int(meta_parts[0]) if meta_parts[0].isdigit() else 0
+    raw_ct = (meta_parts[1] if len(meta_parts) > 1 else "").split(";")[0].strip().lower()
+    eff_url = meta_parts[2].strip() if len(meta_parts) > 2 and meta_parts[2].strip() else url
+    if proc.returncode != 0 and status_code == 0:
+        stderr_txt = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        raise HttpFetchError(stderr_txt or f"curl error {proc.returncode}", final_url=eff_url)
+    if status_code >= 400 or status_code == 0:
+        raise HttpFetchError(
+            f"HTTP {status_code or 'error'} from {eff_url}",
+            status_code=status_code or None,
+            content_type=raw_ct,
+            final_url=eff_url,
+            extraction_status="failed_http_error",
+        )
+    if not raw_ct:
+        raw_ct = "application/pdf" if looks_like_pdf(body) else "text/html"
+    return body, status_code, raw_ct, eff_url
+
+
+def request_bytes(
+    url: str,
+    *,
+    referer: Optional[str] = None,
+    retries: int = HTTP_MAX_RETRIES,
+    timeout: int = 18,
+    extra_headers: Optional[dict[str, str]] = None,
+) -> tuple[bytes, str, str, Optional[str]]:
+    clean_url = canonicalize_url(url)
+    host = (urlparse(clean_url).hostname or "").lower()
+    allow_insecure = host in LEGACY_GOV_TLS_HOSTS
+    parsed_origin = f"{urlparse(clean_url).scheme}://{urlparse(clean_url).netloc}/"
     headers = {
         "User-Agent": USER_AGENT,
-        "Accept": "text/html,application/pdf,*/*",
-        "Referer": referer or url,
+        "Accept": "application/pdf,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-IN,en-US;q=0.9,en;q=0.8",
+        "Referer": referer or parsed_origin,
+        **(extra_headers or {}),
     }
-    request = Request(url, headers=headers)
-    try:
-        with urlopen(request, timeout=60) as response:
-            body = response.read()
-            return body, response.headers.get_content_type(), canonicalize_url(response.geturl()), None
-    except Exception as original_error:
-        # Official Indian government portals occasionally block Python's urllib UA
-        # or present legacy TLS chains; fall back to curl while preserving HTTPS.
-        curl_args = ["curl.exe", "-L", "--fail", "--silent", "--show-error", "-A", CURL_USER_AGENT]
-        if referer:
-            curl_args.extend(["-e", referer])
-        elif "mha.gov.in" in url:
-            curl_args.extend(["-e", "https://www.mha.gov.in/en/commoncontent/new-criminal-laws"])
-        if "cybercrime.gov.in" in url:
-            curl_args.append("-k")
-        curl_args.append(url)
+
+    last_error: Optional[Exception] = None
+    for attempt in range(retries):
+        if attempt > 0:
+            time.sleep(0.6 * (2 ** (attempt - 1)))
+        req = Request(clean_url, headers=headers)
+        urllib_err: Optional[Exception] = None
         try:
-            result = subprocess.run(curl_args, check=True, capture_output=True, timeout=120)
-            body = result.stdout
-            content_type = "application/pdf" if body.startswith(b"%PDF-") else "text/html"
-            return body, content_type, canonicalize_url(url), f"Python HTTPS retrieval failed ({original_error}); curl fallback used"
-        except Exception:
-            raise original_error
+            with urlopen(req, timeout=timeout) as response:
+                body = response.read()
+                status_code = getattr(response, "status", 200) or 200
+                ct = (response.headers.get_content_type() or "").lower()
+                eff_url = canonicalize_url(response.geturl() or clean_url)
+                _LAST_HTTP_META[clean_url] = {"http_status": status_code, "content_type": ct, "final_url": eff_url}
+                _LAST_HTTP_META[eff_url] = {"http_status": status_code, "content_type": ct, "final_url": eff_url}
+                return body, ct, eff_url, None
+        except HTTPError as exc:
+            urllib_err = exc
+            if exc.code == 404:
+                eff_url = canonicalize_url(getattr(exc, "url", None) or clean_url)
+                _LAST_HTTP_META[clean_url] = {"http_status": 404, "content_type": "text/html", "final_url": eff_url}
+                last_error = HttpFetchError(f"HTTP 404 Not Found: {eff_url}", status_code=404, content_type="text/html", final_url=eff_url, extraction_status="failed_http_error")
+                break
+        except Exception as exc:  # noqa: BLE001
+            urllib_err = exc
+
+        if extra_headers:
+            # Skip unauthenticated curl if custom API headers were passed only when urllib failed with non-403; still pass headers below.
+            pass
+        try:
+            if extra_headers:
+                curl_extra_cmd = [
+                    "curl.exe", "-sS", "-L", "--max-time", str(max(timeout, 60)), "-A", CURL_USER_AGENT,
+                    "-w", "\n__CURL_META__%{http_code}|%{content_type}|%{url_effective}",
+                ]
+                for hk, hv in extra_headers.items():
+                    curl_extra_cmd.extend(["-H", f"{hk}: {hv}"])
+                if referer:
+                    curl_extra_cmd.extend(["-e", referer])
+                if allow_insecure:
+                    curl_extra_cmd.append("-k")
+                curl_extra_cmd.append(clean_url)
+                proc = subprocess.run(curl_extra_cmd, capture_output=True, timeout=max(timeout, 60) + 15)
+                raw = proc.stdout or b""
+                idx = raw.rfind(b"\n__CURL_META__")
+                if idx == -1:
+                    raise HttpFetchError(f"curl error for {clean_url}")
+                body = raw[:idx]
+                meta = raw[idx + 14:].decode("utf-8", "replace").strip().split("|", 2)
+                status_code = int(meta[0]) if meta[0].isdigit() else 0
+                ct = (meta[1] if len(meta) > 1 else "").split(";")[0].strip().lower()
+                eff_url = meta[2].strip() if len(meta) > 2 and meta[2].strip() else clean_url
+                if status_code >= 400 or status_code == 0:
+                    raise HttpFetchError(f"HTTP {status_code or 'error'} from {eff_url}", status_code=status_code or None, content_type=ct, final_url=eff_url, extraction_status="failed_http_error")
+            else:
+                body, status_code, ct, eff_url = _curl_fetch(clean_url, referer=referer, allow_insecure_tls=allow_insecure, timeout=max(timeout, 60))
+            try:
+                eff_url_norm = canonicalize_url(eff_url)
+            except Exception:
+                eff_url_norm = clean_url
+            warn = f"Python HTTPS retrieval failed ({urllib_err}); curl fallback used"
+            if allow_insecure:
+                warn += " with portal-allowlisted legacy TLS compatibility (-k)"
+            _LAST_HTTP_META[clean_url] = {"http_status": status_code, "content_type": ct, "final_url": eff_url_norm}
+            _LAST_HTTP_META[eff_url_norm] = {"http_status": status_code, "content_type": ct, "final_url": eff_url_norm}
+            return body, ct, eff_url_norm, warn
+        except HttpFetchError as curl_err:
+            _LAST_HTTP_META[clean_url] = {"http_status": curl_err.status_code, "content_type": curl_err.content_type, "final_url": curl_err.final_url or clean_url}
+            last_error = curl_err
+            if not _is_transient_fetch_error(curl_err):
+                break
+        except Exception as curl_exc:  # noqa: BLE001
+            last_error = HttpFetchError(f"Download failed ({curl_exc}; prior urllib error: {urllib_err})", final_url=clean_url)
+            if not _is_transient_fetch_error(last_error):
+                break
+
+    if last_error is not None:
+        raise last_error
+    raise HttpFetchError(f"Download failed for {clean_url}", final_url=clean_url)
 
 
-def looks_like_pdf(body: bytes, content_type: str) -> bool:
-    return body.startswith(b"%PDF-") or content_type == "application/pdf"
+def _fetch_meity_collection_links(spec: SourceSpec, body: bytes, final_url: str) -> list[dict[str, str]]:
+    """Discover child PDF links from MeitY's Next.js WP-JSON CMS endpoint."""
+    slug = str(spec.metadata.get("meity_slug") or "").strip()
+    if not slug:
+        m_next = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', body.decode("utf-8", "replace"), re.S)
+        if m_next:
+            try:
+                ndata = json.loads(m_next.group(1))
+                childslug = str(((ndata.get("props") or {}).get("pageProps") or {}).get("childslug") or "")
+                slug = re.sub(r"-[A-Za-z0-9]{11}$", "", childslug)
+            except Exception:
+                slug = ""
+    if not slug:
+        last_seg = urlparse(final_url).path.rstrip("/").split("/")[-1]
+        slug = re.sub(r"-[A-Za-z0-9]{11}$", "", last_seg)
+
+    apikey = str(spec.metadata.get("meity_apikey") or MEITY_CMS_APIKEY)
+    hdrs = {"apikey": apikey, "Content-Type": "application/json", "Origin": "https://www.meity.gov.in", "Referer": final_url}
+    slug_aliases = {slug}
+    if slug.endswith("-2"):
+        slug_aliases.add(slug[:-2])
+    max_pages = int(spec.metadata.get("meity_max_pages") or 5)
+    include_patterns = [str(p).casefold() for p in (spec.metadata.get("include_title_patterns") or [])]
+    exclude_patterns = [str(p).casefold() for p in (spec.metadata.get("exclude_title_patterns") or [])]
+
+    discovered: list[dict[str, str]] = []
+    for page_num in range(1, max_pages + 1):
+        api_url = f"https://www.meity.gov.in/cms/wp-json/document/documents?type=Act%20and%20policies&limit=10&page={page_num}"
+        raw_json, _, _, _ = request_bytes(api_url, referer=final_url, retries=2, timeout=25, extra_headers=hdrs)
+        payload = json.loads(raw_json.decode("utf-8", "replace"))
+        posts = payload.get("posts") or []
+        if not posts:
+            break
+        matched_slug = False
+        for post in posts:
+            p_slug = str(post.get("post_name") or "")
+            if p_slug not in slug_aliases:
+                continue
+            matched_slug = True
+            for file_entry in ((post.get("acf_data") or {}).get("file") or []):
+                pdf_obj = file_entry.get("pdf") if isinstance(file_entry.get("pdf"), dict) else {}
+                pdf_url = str(pdf_obj.get("url") or "").strip()
+                if not pdf_url.lower().startswith("https://"):
+                    continue
+                title = " ".join(str(file_entry.get("title") or post.get("post_title") or spec.title).split())
+                t_low = f"{title} {pdf_url}".casefold()
+                if include_patterns and not any(pat in t_low for pat in include_patterns):
+                    continue
+                if exclude_patterns and any(pat in t_low for pat in exclude_patterns):
+                    continue
+                file_date = str(file_entry.get("file_date") or "").strip()
+                pub_iso = None
+                dm = re.match(r"^(\d{2})\.(\d{2})\.(\d{4})$", file_date)
+                if dm:
+                    pub_iso = f"{dm.group(3)}-{dm.group(2)}-{dm.group(1)}"
+                discovered.append({"url": pdf_url, "title": title, "publication_date": pub_iso or ""})
+        if matched_slug and discovered:
+            break
+    return discovered
 
 
 def resolve_collection_links(spec: SourceSpec) -> list[SourceSpec]:
@@ -614,35 +883,81 @@ def resolve_collection_links(spec: SourceSpec) -> list[SourceSpec]:
     if BeautifulSoup is None:
         raise RuntimeError("beautifulsoup4 is required to resolve official collection pages")
     soup = BeautifulSoup(body, "html.parser")
+    raw_frames = [
+        urljoin(final_url, frame.get("src", ""))
+        for frame in soup.find_all(["frame", "iframe"])
+        if frame.get("src")
+    ]
     for element in soup(["script", "style", "nav", "footer", "header"]):
         element.decompose()
 
-    found: list[SourceSpec] = []
+    candidates: list[tuple[str, str, Optional[str]]] = []
     for anchor in soup.select("a[href]"):
         href_raw = urljoin(final_url, anchor.get("href", ""))
         if not href_raw.lower().startswith("https://"):
             continue
-        href = canonicalize_url(href_raw)
         text = " ".join(anchor.get_text(" ", strip=True).split())
+        candidates.append((canonicalize_url(href_raw), text, None))
+
+    # Follow HTML framesets if primary document had no direct file anchors
+    if not candidates and raw_frames:
+        for frame_url in raw_frames[:4]:
+            if not frame_url.lower().startswith("https://"):
+                continue
+            try:
+                f_body, _, f_eff, _ = request_bytes(frame_url, referer=final_url, retries=2, timeout=20)
+            except Exception:
+                continue
+            f_soup = BeautifulSoup(f_body, "html.parser")
+            for el in f_soup(["script", "style", "nav", "footer", "header"]):
+                el.decompose()
+            for anchor in f_soup.select("a[href]"):
+                href_raw = urljoin(f_eff, anchor.get("href", ""))
+                if href_raw.lower().startswith("https://"):
+                    text = " ".join(anchor.get_text(" ", strip=True).split())
+                    candidates.append((canonicalize_url(href_raw), text, None))
+
+    # Handle Next.js SPA document collections on MeitY via official WP-JSON CMS API
+    meity_entries: list[dict[str, str]] = []
+    if not candidates and urlparse(final_url).hostname and "meity.gov.in" in urlparse(final_url).hostname:
+        meity_entries = _fetch_meity_collection_links(spec, body, final_url)
+        for item in meity_entries:
+            candidates.append((canonicalize_url(item["url"]), item["title"], item.get("publication_date") or None))
+
+    found: list[SourceSpec] = []
+    seen_urls: set[str] = set()
+    seen_keys: set[str] = set()
+
+    for href, text, discovered_pub_date in candidates:
+        if href in seen_urls:
+            continue
         haystack = f"{text} {href}".casefold()
         if not any(token in haystack for token in (".pdf", "download", "document", "file", "bitstream")):
             continue
 
         if spec.resolver == "it-act":
-            if not any(token in haystack for token in ("information technology", "it act", "information_technology", "it_act")):
-                continue
-            child_key = spec.metadata.get("child_key") or "information-technology-act-2000"
-            child_title = "Information Technology Act, 2000"
-            child_type = "legislation"
-        elif spec.resolver == "dpdp-rules":
-            if not any(token in haystack for token in ("data protection", "dpdp", "rules", "corrigendum", "commencement", "notification")):
+            if not any(token in haystack for token in ("information technology", "it act", "information_technology", "it_act", "itbill", "it_amendment", "jan vishwas", "adjudicating")):
                 continue
             normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
-            child_key = f"{spec.key}-{normalized[:60]}"
+            if len([c for c in candidates]) == 1 and spec.metadata.get("child_key"):
+                child_key = str(spec.metadata["child_key"])
+                child_title = "Information Technology Act, 2000"
+            elif spec.metadata.get("child_key") and ("itbill_2000" in href.lower() or "a2000-21" in href.lower() or text.casefold() in {"it act 2000", "information technology act, 2000", "information technology act 2000 pdf"}):
+                child_key = str(spec.metadata["child_key"])
+                child_title = text or "Information Technology Act, 2000"
+            else:
+                child_key = f"{spec.key}-{normalized[:56]}"
+                child_title = text or spec.title
+            child_type = "notification" if ("notification" in haystack or "gazette" in haystack) else "legislation"
+        elif spec.resolver == "dpdp-rules":
+            if not any(token in haystack for token in ("data protection", "dpdp", "rules", "corrigendum", "commencement", "notification", "timeline", "establishment", "board")):
+                continue
+            normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
+            child_key = f"{spec.key}-{normalized[:56]}"
             child_title = text or spec.title
-            if "corrigendum" in haystack:
+            if "corrigend" in haystack:
                 child_type = "corrigendum"
-            elif "commencement" in haystack or "notification" in haystack:
+            elif "commencement" in haystack or "timeline" in haystack or "notification" in haystack or "establishment" in haystack or "members" in haystack:
                 child_type = "notification"
             else:
                 child_type = "rule"
@@ -656,67 +971,85 @@ def resolve_collection_links(spec: SourceSpec) -> list[SourceSpec]:
             if not any(token in haystack for token in ("pocso", "protection of children", "rules")):
                 continue
             normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
-            child_key = f"{spec.key}-{normalized[:60]}"
+            child_key = f"{spec.key}-{normalized[:56]}"
             child_title = text or spec.title
             child_type = "rule"
         elif spec.resolver == "i4c-manuals":
             if not any(token in haystack for token in ("manual", "ncrp", "1930", "cyber", "sop", "handbook")):
                 continue
             normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
-            child_key = f"{spec.key}-{normalized[:60]}"
+            child_key = f"{spec.key}-{normalized[:56]}"
             child_title = text or spec.title
             child_type = "reporting_guidance"
         else:
             normalized = re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-") or "document"
-            child_key = f"{spec.key}-{normalized[:60]}"
+            child_key = f"{spec.key}-{normalized[:56]}"
             child_title = text or spec.title
             child_type = spec.document_type
 
-        if (
+        if not (
             href.lower().endswith(".pdf")
             or ".pdf?" in href.lower()
             or "/sites/" in href.lower()
             or "/static/" in href.lower()
             or "/bitstream/" in href.lower()
         ):
-            found.append(SourceSpec(
-                key=child_key,
-                title=child_title,
-                short_title=spec.short_title,
-                publisher=spec.publisher,
-                authority_name=spec.authority_name,
-                source_url=href,
-                canonical_url=href,
-                document_type=child_type,
-                source_tier=spec.source_tier,
-                jurisdiction=spec.jurisdiction,
-                territorial_scope=spec.territorial_scope,
-                language=spec.language,
-                version=spec.version,
-                act_number=spec.act_number,
-                notification_number=spec.notification_number,
-                enactment_date=spec.enactment_date,
-                publication_date=spec.publication_date,
-                effective_from=spec.effective_from,
-                effective_to=spec.effective_to,
-                commencement_status=spec.commencement_status,
-                audience_scope=spec.audience_scope,
-                expected_terms=list(spec.expected_terms),
-                source_kind="pdf",
-                resolver=None,
-                supersedes=list(spec.supersedes),
-                related_documents=list(dict.fromkeys([*spec.related_documents, spec.key])),
-                review_status=spec.review_status,
-                provision_overrides=list(spec.provision_overrides),
-                metadata={**spec.metadata, "collection_url": spec.source_url, "collection_link_text": text},
-            ))
-            if spec.resolver in {"it-act", "indiacode-pdf"}:
-                break
+            continue
+
+        # Disambiguate rare key collisions when different child URLs map to truncated slug prefixes
+        base_child_key = child_key
+        suffix_num = 2
+        while child_key in seen_keys:
+            child_key = f"{base_child_key[:56]}-{suffix_num}"
+            suffix_num += 1
+        seen_urls.add(href)
+        seen_keys.add(child_key)
+
+        child_expected = list(spec.expected_terms)
+        if child_type == "corrigendum" and spec.resolver == "dpdp-rules":
+            child_expected = ["MINISTRY OF ELECTRONICS"]
+        elif child_type == "notification" and spec.resolver == "dpdp-rules":
+            child_expected = ["DATA PROTECTION"]
+        elif spec.resolver == "it-act" and child_key != spec.metadata.get("child_key"):
+            child_expected = ["INFORMATION TECHNOLOGY"]
+
+        found.append(SourceSpec(
+            key=child_key,
+            title=child_title,
+            short_title=spec.short_title,
+            publisher=spec.publisher,
+            authority_name=spec.authority_name,
+            source_url=href,
+            canonical_url=href,
+            document_type=child_type,
+            source_tier=spec.source_tier,
+            jurisdiction=spec.jurisdiction,
+            territorial_scope=spec.territorial_scope,
+            language=spec.language,
+            version=spec.version,
+            act_number=spec.act_number,
+            notification_number=spec.notification_number,
+            enactment_date=spec.enactment_date,
+            publication_date=discovered_pub_date or spec.publication_date,
+            effective_from=spec.effective_from,
+            effective_to=spec.effective_to,
+            commencement_status=spec.commencement_status,
+            audience_scope=spec.audience_scope,
+            expected_terms=child_expected,
+            source_kind="pdf",
+            resolver=None,
+            supersedes=list(spec.supersedes),
+            related_documents=list(dict.fromkeys([*spec.related_documents, spec.key])),
+            review_status=spec.review_status,
+            provision_overrides=list(spec.provision_overrides),
+            metadata={**spec.metadata, "collection_url": spec.source_url, "collection_key": spec.key, "collection_link_text": text},
+        ))
+        if spec.resolver == "indiacode-pdf":
+            break
 
     if not found:
         raise RuntimeError(f"no qualifying official PDF links found on {spec.source_url}")
-    unique: dict[str, SourceSpec] = {item.source_url: item for item in found}
-    return list(unique.values())
+    return found
 
 
 def is_unusable_page_text(text: str) -> tuple[bool, Optional[str]]:
@@ -844,31 +1177,49 @@ def extract_pdf(
     render_page_fn: Optional[Callable[[bytes, int], Any]] = None,
 ) -> tuple[list[dict[str, Any]], str, list[str], int, dict[str, Any]]:
     """Extract PDF page text natively via pypdf or pypdfium2, with page-level OCR fallback."""
-    if pdf_backend == "pypdf":
-        raw_pages = _extract_native_pages_pypdf(body)
-        backend_used = "pypdf"
-    elif pdf_backend == "pypdfium2":
-        raw_pages = _extract_native_pages_pypdfium2(body)
-        backend_used = "pypdfium2"
-    elif pdf_backend == "auto":
-        if PdfReader is not None:
-            try:
-                raw_pages = _extract_native_pages_pypdf(body)
-                backend_used = "pypdf"
-            except Exception:
-                if pdfium is None:
-                    raise
-                raw_pages = _extract_native_pages_pypdfium2(body)
-                backend_used = "pypdfium2"
-        elif pdfium is not None:
+    challenge_reason = detect_html_error_or_challenge(body)
+    if challenge_reason:
+        raise RuntimeError(f"Expected PDF but received HTML response ({challenge_reason})")
+    trimmed_body, pdf_offset = extract_pdf_bytes(body)
+    if pdf_offset == -1:
+        raise RuntimeError("Invalid or corrupted PDF: missing %PDF- header within first 1024 bytes")
+    if pdf_offset > 0:
+        body = trimmed_body
+
+    try:
+        if pdf_backend == "pypdf":
+            raw_pages = _extract_native_pages_pypdf(body)
+            backend_used = "pypdf"
+        elif pdf_backend == "pypdfium2":
             raw_pages = _extract_native_pages_pypdfium2(body)
             backend_used = "pypdfium2"
+        elif pdf_backend == "auto":
+            if PdfReader is not None:
+                try:
+                    raw_pages = _extract_native_pages_pypdf(body)
+                    backend_used = "pypdf"
+                except Exception:
+                    if pdfium is None:
+                        raise
+                    raw_pages = _extract_native_pages_pypdfium2(body)
+                    backend_used = "pypdfium2"
+            elif pdfium is not None:
+                raw_pages = _extract_native_pages_pypdfium2(body)
+                backend_used = "pypdfium2"
+            else:
+                raise RuntimeError("pypdf or pypdfium2 is required for PDF extraction")
         else:
-            raise RuntimeError("pypdf or pypdfium2 is required for PDF extraction")
-    else:
-        raise ValueError(f"Unsupported pdf_backend: {pdf_backend}")
+            raise ValueError(f"Unsupported pdf_backend: {pdf_backend}")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(f"Corrupted or truncated PDF could not be parsed ({exc})") from exc
 
-    warnings: list[str] = []
+    if not raw_pages:
+        raise RuntimeError("PDF parsed with zero pages")
+    eof_warning = None if (len(body) < 256 or b"%%EOF" in body[-4096:]) else "PDF trailer missing %%EOF marker (possibly truncated)"
+
+    warnings: list[str] = [eof_warning] if eof_warning else []
     pages: list[dict[str, Any]] = []
     ocr_pages: list[int] = []
     low_confidence_pages: list[int] = []
@@ -974,30 +1325,99 @@ def extract_pdf(
     return pages, canonical, warnings, len(pages), ocr_meta
 
 
+def _extract_cybercrime_angular_faqs(spec: SourceSpec, raw_html: str) -> Optional[str]:
+    """Extract official portal FAQs from cybercrime.gov.in Angular bundle if static shell is empty."""
+    m_js = re.search(r'src=["\'](main[^"\']+\.js)["\']', raw_html)
+    if not m_js:
+        return None
+    bundle_url = urljoin(spec.source_url, m_js.group(1))
+    try:
+        js_bytes, _, _, _ = request_bytes(bundle_url, referer=spec.source_url, retries=2, timeout=25)
+    except Exception:
+        return None
+    js_text = js_bytes.decode("utf-8", "replace")
+    m_faq = re.search(r"faqs\s*=\s*(\[\{.*?\}\])\s*(?:;|,[a-zA-Z_$]|$|\})", js_text)
+    if not m_faq:
+        return None
+    arr_str = m_faq.group(1)
+    pairs = re.findall(r'question:\s*"((?:[^"\\]|\\.)*)"\s*,\s*answer:\s*"((?:[^"\\]|\\.)*)"', arr_str)
+    if not pairs:
+        return None
+    lines = ["## National Cyber Crime Reporting Portal (NCRP) Official FAQs"]
+    for q_raw, a_raw in pairs:
+        try:
+            q_txt = json.loads(f'"{q_raw}"')
+        except Exception:
+            q_txt = q_raw
+        try:
+            a_txt = json.loads(f'"{a_raw}"')
+        except Exception:
+            a_txt = a_raw
+        lines.append(f"## {q_txt.strip()}")
+        lines.append(a_txt.strip())
+    return canonicalize("\n".join(lines))
+
+
 def extract_html(spec: SourceSpec, body: bytes) -> tuple[list[dict[str, Any]], str, list[str], int, dict[str, Any]]:
     if BeautifulSoup is None:
         raise RuntimeError("beautifulsoup4 is required for HTML extraction")
+    raw_html = body.decode("utf-8", "replace")
+    challenge = detect_html_error_or_challenge(body)
+    if challenge:
+        raise RuntimeError(f"HTML error or anti-bot page returned ({challenge})")
+
     soup = BeautifulSoup(body, "html.parser")
-    for element in soup(["script", "style", "nav", "footer", "header", "form", "noscript", "svg"]):
+    has_frameset = soup.find("frameset") is not None
+    has_spa_shell = soup.find("app-root") is not None or soup.find(id="__next") is not None
+    page_title = " ".join(soup.title.get_text(" ", strip=True).split()) if soup.title else ""
+    meta_desc_tag = soup.find("meta", attrs={"name": re.compile(r"^description$", re.I)})
+    meta_desc = " ".join(str(meta_desc_tag.get("content") or "").split()) if meta_desc_tag else ""
+
+    for element in soup(["script", "style", "nav", "footer", "header", "noscript", "svg"]):
         element.decompose()
+    for form_el in list(soup.find_all("form")):
+        # JSP/ASP portals often wrap the entire page body inside a top-level <form>; keep content-bearing forms.
+        form_text = " ".join(form_el.get_text(" ", strip=True).split())
+        if len(form_text) < 400 and form_el.find(["main", "article", "h1", "h2", "table"]) is None:
+            form_el.decompose()
     root = soup.find("main") or soup.find("article") or soup.body or soup
     lines: list[str] = []
-    for element in root.find_all(["h1", "h2", "h3", "h4", "p", "li", "td", "th"]):
+    if page_title:
+        lines.append(f"## {page_title}")
+    if meta_desc:
+        lines.append(meta_desc)
+    for element in root.find_all(["h1", "h2", "h3", "h4", "p", "li", "td", "th", "dt", "dd", "blockquote", "summary"]):
         value = " ".join(element.get_text(" ", strip=True).split())
         if not value:
             continue
-        if element.name in {"h1", "h2", "h3", "h4"}:
+        if element.name in {"h1", "h2", "h3", "h4", "dt"}:
             heading_marker = f"## {value}"
             if heading_marker not in lines:
                 lines.append(heading_marker)
         elif value not in lines:
             lines.append(value)
-    if not lines:
-        lines = [" ".join(root.get_text(" ", strip=True).split())]
+    if len(lines) <= 2:
+        fallback_txt = " ".join(root.get_text(" ", strip=True).split())
+        if fallback_txt:
+            lines.append(fallback_txt)
+
     canonical = canonicalize("\n".join(lines))
+    warnings: list[str] = []
+
+    if spec.resolver == "cybercrime-angular-faqs" or ("cybercrime.gov.in" in spec.source_url and len(canonical) < 200 and has_spa_shell):
+        faq_text = _extract_cybercrime_angular_faqs(spec, raw_html)
+        if faq_text and len(faq_text) > len(canonical):
+            canonical = faq_text
+
+    if len(canonical) < 80:
+        if has_frameset:
+            warnings.append("HTML frameset shell detected with minimal direct text")
+        elif has_spa_shell:
+            warnings.append("empty SPA HTML shell detected; static HTML contains minimal text")
+
     pages = [{"page": None, "text": canonical, "extraction_method": "html", "ocr_applied": False, "ocr_confidence": None, "needs_manual_review": False, "warning": None}]
     ocr_meta = {"backend": "beautifulsoup4", "ocr_status": "not_required", "needs_manual_review": False, "ocr_pages": [], "low_confidence_pages": [], "failed_pages": [], "average_ocr_confidence": None}
-    return pages, canonical, [], 0, ocr_meta
+    return pages, canonical, warnings, 0, ocr_meta
 
 
 def extract_markdown(spec: SourceSpec, text: str) -> tuple[list[dict[str, Any]], str, list[str], int, dict[str, Any]]:
@@ -1036,10 +1456,19 @@ def _expand_provision_numbers(fragment: str) -> list[str]:
     return list(dict.fromkeys(numbers))
 
 
+def _add_months(base_date: date, months: int) -> date:
+    total_months = (base_date.month - 1) + months
+    year = base_date.year + total_months // 12
+    month = (total_months % 12) + 1
+    day = min(base_date.day, [31, 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1])
+    return date(year, month, day)
+
+
 def parse_commencement_schedule(text: str) -> list[dict[str, Any]]:
     """Extract section/rule commencement dates and notification numbers from Gazette text."""
     canonical = canonicalize(text)
-    notif_match = re.search(r"\b((?:S\.O\.|G\.S\.R\.)\s*[0-9]+(?:\s*\(E\))?)", canonical)
+    flat = re.sub(r"\s+", " ", canonical)
+    notif_match = re.search(r"\b((?:S\.O\.|G\.S\.R\.)\s*[0-9]+(?:\s*\(E\))?)", flat)
     notification_number = notif_match.group(1) if notif_match else None
 
     schedule: list[dict[str, Any]] = []
@@ -1049,7 +1478,7 @@ def parse_commencement_schedule(text: str) -> list[dict[str, Any]]:
         r"(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+)?([A-Za-z]+),?\s+(\d{4})",
         re.I,
     )
-    for match in clause_pattern.finditer(canonical):
+    for match in clause_pattern.finditer(flat):
         kind_raw, numbers_raw, day_str, month_str, year_str = match.groups()
         iso_date = _normalize_indian_date(day_str, month_str, year_str)
         if not iso_date:
@@ -1062,6 +1491,38 @@ def parse_commencement_schedule(text: str) -> list[dict[str, Any]]:
                 "effective_from": iso_date,
                 "commencement_notification": notification_number,
             })
+
+    # Support relative Gazette commencement clauses (e.g., G.S.R. 843(E): 1 year / 18 months from Gazette date)
+    pub_match = re.search(
+        r"(?:New Delhi,?\s+(?:the\s+)?|dated\s+(?:the\s+)?)(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+),?\s+(\d{4})",
+        flat,
+        re.I,
+    )
+    if pub_match:
+        pub_iso = _normalize_indian_date(pub_match.group(1), pub_match.group(2), pub_match.group(3))
+        if pub_iso:
+            pub_date = date.fromisoformat(pub_iso)
+            rel_patterns = [
+                (r"the\s+date\s+of\s+publication\s+of\s+this\s+notification\s+in\s+the\s+Official\s+Gazette\s+as\s+the\s+date\s+on\s+which\s+the\s+provisions?\s+of\s+(.+?)\s+(?:of\s+the\s+said\s+Act\s+)?shall\s+come\s+into\s+force", 0),
+                (r"one\s+year\s+from\s+the\s+date\s+of\s+publication\s+of\s+this\s+(?:gazette|notification)[^.;]*?\s+on\s+which\s+the\s+provisions?\s+of\s+(.+?)\s+(?:of\s+the\s+said\s+Act\s+)?shall\s+come\s+into\s+force", 12),
+                (r"eighteen\s+months\s+from\s+the\s+date\s+of\s+publication\s+of\s+this\s+(?:gazette|notification)[^.;]*?\s+on\s+which\s+the\s+provisions?\s+of\s+(.+?)\s+(?:of\s+the\s+said\s+Act\s+)?shall\s+come\s+into\s+force", 18),
+            ]
+            seen_rel: set[tuple[str, str]] = {(s["provision_number"], s["effective_from"]) for s in schedule}
+            for pat, months_offset in rel_patterns:
+                for m in re.finditer(pat, flat, re.I):
+                    eff_iso = _add_months(pub_date, months_offset).isoformat()
+                    clause_text = m.group(1)
+                    for sec_num in re.findall(r"\b(\d{1,3})\b", clause_text):
+                        if int(sec_num) > 200 or (sec_num, eff_iso) in seen_rel:
+                            continue
+                        seen_rel.add((sec_num, eff_iso))
+                        schedule.append({
+                            "provision_type": "section",
+                            "provision_number": sec_num,
+                            "effective_from": eff_iso,
+                            "commencement_notification": notification_number,
+                            "relative_offset_months": months_offset,
+                        })
     return schedule
 
 
@@ -1154,6 +1615,9 @@ def parse_legal_provisions(
         r"^(?:(?:Section|Rule)\s+)?([0-9]{1,3}[A-Za-z]?)\.\s+(.+?)\s*(?:\.—|\.—|—|―|\.-|:-)\s*(.*)$"
     )
     top_sub_re = re.compile(r"^(?:(?:Section|Rule)\s+)?([0-9]{1,3}[A-Za-z]?)\.\s+(\([0-9]+[A-Za-z]?\)\s+.*)$")
+    top_plain_re = re.compile(
+        r"^([0-9]{1,3}[A-Za-z]?)\.\s+((?:[A-Z\"“']|Nothing\b|Whoever\b|Where\b|No\b|Every\b|In\s+(?:this|all|every|cases)\b|A\s+|Any\s+|If\s+|The\s+|When\s+|Notwithstanding\b|Subject\b|Save\b|All\s+|For\s+|Such\b).{15,})$"
+    )
     direction_re = re.compile(r"^\(([ivxlc]+)\)\s+(.+)$", re.I)
     subsection_re = re.compile(r"^\(([0-9]{1,2}[A-Za-z]?)\)\s*(.*)$")
     clause_re = re.compile(r"^\(([a-z]{1,3}|[ivxlc]{1,5})\)\s*(.*)$")
@@ -1166,6 +1630,11 @@ def parse_legal_provisions(
     active_top: Optional[dict[str, Any]] = None
     active_sub: Optional[dict[str, Any]] = None
     active_block: Optional[str] = None  # "proviso" | "explanation" | "illustration" | None
+    last_top_base = 0
+
+    def _base_num(raw_num: str) -> Optional[int]:
+        m_num = re.match(r"^(\d+)", raw_num or "")
+        return int(m_num.group(1)) if m_num else None
 
     def open_draft(
         *,
@@ -1254,17 +1723,39 @@ def parse_legal_provisions(
 
             dash_match = top_dash_re.match(line)
             sub_head_match = top_sub_re.match(line) if not dash_match else None
-            dir_match = direction_re.match(line) if (not dash_match and not sub_head_match and spec.document_type == "direction") else None
+            plain_match = None
+            if not dash_match and not sub_head_match and current_chapter is not None:
+                cand_plain = top_plain_re.match(line)
+                if cand_plain:
+                    cand_base = _base_num(cand_plain.group(1))
+                    if cand_base is not None and (
+                        (last_top_base == 0 and cand_base <= 600)
+                        or (last_top_base > 0 and 0 <= (cand_base - last_top_base) <= 25 and not (cand_base == last_top_base and cand_plain.group(1).isdigit()))
+                    ):
+                        plain_match = cand_plain
+            dir_match = direction_re.match(line) if (not dash_match and not sub_head_match and not plain_match and spec.document_type == "direction") else None
 
-            if dash_match or sub_head_match or dir_match:
+            if dash_match or sub_head_match or plain_match or dir_match:
                 active_block = None
                 active_sub = None
                 if dash_match:
                     p_num, heading, body_rest = dash_match.group(1), dash_match.group(2).strip(" ."), dash_match.group(3).strip()
                     p_type = default_top_type
+                    b_val = _base_num(p_num)
+                    if b_val is not None:
+                        last_top_base = b_val
                 elif sub_head_match:
                     p_num, heading, body_rest = sub_head_match.group(1), None, sub_head_match.group(2).strip()
                     p_type = default_top_type
+                    b_val = _base_num(p_num)
+                    if b_val is not None:
+                        last_top_base = b_val
+                elif plain_match:
+                    p_num, heading, body_rest = plain_match.group(1), None, plain_match.group(2).strip()
+                    p_type = default_top_type
+                    b_val = _base_num(p_num)
+                    if b_val is not None:
+                        last_top_base = b_val
                 else:
                     p_num, body_rest = dir_match.group(1), dir_match.group(2).strip()
                     heading = body_rest[:120]
@@ -1936,19 +2427,29 @@ def verify_source(
     *,
     ocr_meta: Optional[dict[str, Any]] = None,
 ) -> tuple[str, str, list[str]]:
-    """Verify downloaded content signature, expected terms, and OCR safety status."""
-    haystack = extracted.casefold()
-    missing = [term for term in spec.expected_terms if term.casefold() not in haystack]
+    """Verify downloaded content signature, expected terms, and OCR safety status.
+
+    Keeps catalog ``review_status`` independent from download/extraction ``verification_status``,
+    while requiring manual review whenever OCR confidence is below threshold.
+    """
+    haystack = normalize_match_text(extracted)
+    missing = [
+        term
+        for term in spec.expected_terms
+        if normalize_match_text(term) not in haystack
+    ]
     if spec.source_kind == "pdf" and not looks_like_pdf(body, content_type):
-        return "blocked", "needs_manual_review", ["download did not have a PDF signature/content type"]
+        return "blocked", spec.review_status, ["download did not have a valid %PDF- signature"]
     if ocr_meta and ocr_meta.get("needs_manual_review"):
         reason = ocr_meta.get("ocr_status") or "ocr_low_confidence"
         warnings = [f"OCR requires manual review ({reason}) before statutory indexing"]
         if missing:
             warnings.extend(f"expected verification term not found: {term}" for term in missing)
         return "needs_review", "needs_manual_review", warnings
+    if spec.source_kind == "html" and len(haystack) < 120:
+        return "needs_review", spec.review_status, ["HTML extraction yielded insufficient readable content (< 120 chars)"]
     if missing:
-        return "needs_review", "needs_manual_review", [f"expected verification term not found: {term}" for term in missing]
+        return "needs_review", spec.review_status, [f"expected verification term not found: {term}" for term in missing]
     if spec.source_tier == "internal_guidance" or spec.source_kind == "markdown":
         return "verified_internal", spec.review_status, []
     return "verified_official", spec.review_status, []
@@ -2546,14 +3047,18 @@ def process_source(
             return {
                 **asdict(spec),
                 "source_url_final": spec.source_url,
+                "http_status": None,
+                "content_type": "text/markdown",
                 "retrieval_date": RETRIEVAL_DATE,
                 "file_checksum": checksum,
                 "source_checksum": checksum,
                 "verification_status": verification_status,
                 "review_status": review_status,
                 "ocr_status": ocr_meta["ocr_status"],
+                "ocr_confidence": ocr_meta.get("average_ocr_confidence"),
                 "needs_manual_review": ocr_meta["needs_manual_review"],
                 "extraction_status": "native_text",
+                "indexing_status": "not_requested",
                 "page_count": page_count,
                 "text_chars": len(canonical_text),
                 "provisions": len(provisions),
@@ -2564,27 +3069,108 @@ def process_source(
                 "chunk_records": [asdict(item) for item in chunks],
             }
         except Exception as exc:  # noqa: BLE001
-            return {**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "verification_status": "blocked", "status": "failed", "error": str(exc), "warnings": warnings}
+            return {
+                **asdict(spec),
+                "source_url_final": spec.source_url,
+                "http_status": None,
+                "content_type": "text/markdown",
+                "retrieval_date": RETRIEVAL_DATE,
+                "verification_status": "blocked",
+                "review_status": spec.review_status,
+                "extraction_status": "failed_extraction",
+                "ocr_status": "not_required",
+                "ocr_confidence": None,
+                "needs_manual_review": False,
+                "page_count": 0,
+                "provisions": 0,
+                "chunks": 0,
+                "indexing_status": "blocked",
+                "status": "failed",
+                "error": str(exc),
+                "warnings": warnings,
+            }
 
     if spec.source_kind == "collection":
         try:
             children = resolve_collection_links(spec)
         except Exception as exc:  # noqa: BLE001
-            return {**asdict(spec), "status": "blocked", "verification_status": "blocked", "error": str(exc), "retrieval_date": RETRIEVAL_DATE}
-        return {"collection": asdict(spec), "children": [process_source(child, no_download=no_download, pdf_backend=pdf_backend) for child in children], "retrieval_date": RETRIEVAL_DATE}
+            http_meta = _LAST_HTTP_META.get(canonicalize_url(spec.source_url), {})
+            return {
+                **asdict(spec),
+                "source_url_final": http_meta.get("final_url") or spec.source_url,
+                "http_status": getattr(exc, "status_code", None) or http_meta.get("http_status"),
+                "content_type": getattr(exc, "content_type", None) or http_meta.get("content_type"),
+                "status": "blocked",
+                "verification_status": "blocked",
+                "review_status": spec.review_status,
+                "extraction_status": getattr(exc, "extraction_status", None) or "collection_failed",
+                "ocr_status": "not_required",
+                "ocr_confidence": None,
+                "needs_manual_review": False,
+                "page_count": 0,
+                "provisions": 0,
+                "chunks": 0,
+                "indexing_status": "not_applicable_collection",
+                "error": str(exc),
+                "warnings": warnings,
+                "retrieval_date": RETRIEVAL_DATE,
+            }
+        child_results = [process_source(child, no_download=no_download, pdf_backend=pdf_backend) for child in children]
+        col_meta = _LAST_HTTP_META.get(canonicalize_url(spec.source_url), {})
+        collection_record = {
+            **asdict(spec),
+            "source_url_final": col_meta.get("final_url") or spec.source_url,
+            "http_status": col_meta.get("http_status"),
+            "content_type": col_meta.get("content_type"),
+            "retrieval_date": RETRIEVAL_DATE,
+            "verification_status": "verified_official",
+            "review_status": spec.review_status,
+            "extraction_status": "collection_resolved",
+            "ocr_status": "not_required",
+            "ocr_confidence": None,
+            "needs_manual_review": False,
+            "page_count": 0,
+            "provisions": sum(int(c.get("provisions") or 0) for c in child_results),
+            "chunks": sum(int(c.get("chunks") or 0) for c in child_results),
+            "indexing_status": "not_applicable_collection",
+            "children_keys": [c.get("key") for c in child_results],
+            "warnings": warnings,
+        }
+        return {"collection": collection_record, "children": child_results, "retrieval_date": RETRIEVAL_DATE}
 
     raw_path = RAW_DIR / f"{spec.key}.{'pdf' if spec.source_kind == 'pdf' else 'html'}"
     extracted_path = EXTRACTED_DIR / f"{spec.key}.json"
+    final_url = canonicalize_url(spec.canonical_url or spec.source_url)
+    http_status: Optional[int] = None
+    content_type = "application/pdf" if spec.source_kind == "pdf" else "text/html"
+    file_checksum: Optional[str] = None
     try:
         if no_download and raw_path.is_file():
             body = raw_path.read_bytes()
-            content_type = "application/pdf" if spec.source_kind == "pdf" else "text/html"
-            final_url = canonicalize_url(spec.canonical_url or spec.source_url)
         else:
             body, content_type, final_url, transport_warning = request_bytes(spec.source_url, referer=spec.metadata.get("referer"))
-            raw_path.write_bytes(body)
+            meta = _LAST_HTTP_META.get(final_url) or _LAST_HTTP_META.get(canonicalize_url(spec.source_url)) or {}
+            http_status = meta.get("http_status")
             if transport_warning:
                 warnings.append(transport_warning)
+            if spec.source_kind == "pdf" and not looks_like_pdf(body, content_type):
+                challenge_reason = detect_html_error_or_challenge(body, http_status)
+                if challenge_reason:
+                    raise HttpFetchError(
+                        f"Expected PDF but received HTML response ({challenge_reason}) from {final_url}",
+                        status_code=http_status,
+                        content_type=content_type,
+                        final_url=final_url,
+                        extraction_status="failed_html_error_page",
+                    )
+                raise HttpFetchError(
+                    f"Download did not have a valid %PDF- signature (content-type={content_type or 'unknown'}, url={final_url})",
+                    status_code=http_status,
+                    content_type=content_type,
+                    final_url=final_url,
+                    extraction_status="failed_invalid_pdf",
+                )
+            raw_path.write_bytes(body)
 
         file_checksum = sha256_bytes(body)
         if spec.source_kind == "pdf":
@@ -2604,10 +3190,13 @@ def process_source(
         extracted_payload = {
             "source_key": spec.key,
             "source_url": final_url,
+            "http_status": http_status,
+            "content_type": content_type,
             "retrieval_date": RETRIEVAL_DATE,
             "file_checksum": file_checksum,
             "extraction_status": extraction_status,
             "ocr_status": ocr_meta["ocr_status"],
+            "ocr_confidence": ocr_meta.get("average_ocr_confidence"),
             "needs_manual_review": ocr_meta["needs_manual_review"],
             "ocr_meta": ocr_meta,
             "page_count": page_count,
@@ -2621,6 +3210,8 @@ def process_source(
         return {
             **asdict(spec),
             "source_url_final": final_url,
+            "http_status": http_status,
+            "content_type": content_type,
             "retrieval_date": RETRIEVAL_DATE,
             "file_checksum": file_checksum,
             "source_checksum": file_checksum,
@@ -2628,12 +3219,14 @@ def process_source(
             "review_status": review_status,
             "extraction_status": extraction_status,
             "ocr_status": ocr_meta["ocr_status"],
+            "ocr_confidence": ocr_meta.get("average_ocr_confidence"),
             "needs_manual_review": ocr_meta["needs_manual_review"],
             "ocr_meta": ocr_meta,
             "page_count": page_count,
             "text_chars": len(canonical_text),
             "provisions": len(provisions),
             "chunks": len(chunks),
+            "indexing_status": "not_requested",
             "freshness": freshness,
             "commencement_schedule": commencement_schedule,
             "warnings": warnings,
@@ -2641,7 +3234,39 @@ def process_source(
             "chunk_records": [asdict(item) for item in chunks],
         }
     except Exception as exc:  # noqa: BLE001
-        return {**asdict(spec), "retrieval_date": RETRIEVAL_DATE, "verification_status": "blocked", "status": "failed", "error": str(exc), "warnings": warnings}
+        err_meta = _LAST_HTTP_META.get(final_url) or _LAST_HTTP_META.get(canonicalize_url(spec.source_url)) or {}
+        eff_final = getattr(exc, "final_url", None) or err_meta.get("final_url") or final_url
+        eff_status = getattr(exc, "status_code", None) or http_status or err_meta.get("http_status")
+        eff_ct = getattr(exc, "content_type", None) or err_meta.get("content_type") or content_type
+        eff_ext_status = getattr(exc, "extraction_status", None) or ("failed_corrupt_pdf" if "Corrupted" in str(exc) or "Invalid" in str(exc) else "failed_extraction")
+        return {
+            **asdict(spec),
+            "source_url_final": eff_final,
+            "http_status": eff_status,
+            "content_type": eff_ct,
+            "file_checksum": file_checksum,
+            "retrieval_date": RETRIEVAL_DATE,
+            "verification_status": "blocked",
+            "review_status": spec.review_status,
+            "extraction_status": eff_ext_status,
+            "ocr_status": "not_required" if spec.source_kind != "pdf" else "not_applicable",
+            "ocr_confidence": None,
+            "needs_manual_review": False,
+            "page_count": 0,
+            "provisions": 0,
+            "chunks": 0,
+            "indexing_status": "blocked",
+            "status": "failed",
+            "error": str(exc),
+            "warnings": warnings,
+        }
+
+
+def flatten_collections(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    if "collection" in entry and isinstance(entry["collection"], dict):
+        yield entry["collection"]
+    elif entry.get("source_kind") == "collection":
+        yield entry
 
 
 def flatten_entries(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
@@ -2797,6 +3422,19 @@ def build_manifest_from_local(
     return entries, catalog_summary
 
 
+def parse_pgvector_list(raw: Any) -> Optional[list[float]]:
+    if isinstance(raw, list):
+        return [float(x) for x in raw]
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.startswith("[") and text.endswith("]"):
+            inner = text[1:-1].strip()
+            if not inner:
+                return []
+            return [float(x) for x in inner.split(",")]
+    return None
+
+
 def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_key: str, config: EmbeddingConfig) -> dict[str, dict[str, Any]]:
     """Read existing chunk identities so a rerun embeds only missing rows."""
     found: dict[str, dict[str, Any]] = {}
@@ -2804,7 +3442,7 @@ def existing_embedded_chunks(chunk_ids: list[str], supabase_url: str, service_ke
         batch = chunk_ids[start:start + 100]
         if not batch:
             continue
-        query = "?select=chunk_id,content_hash,embedding_model,embedding&chunk_id=in.(" + ",".join(batch) + ")"
+        query = "?select=chunk_id,content_hash,embedding_model,embedding,provision_id,chunking_version&chunk_id=in.(" + ",".join(batch) + ")"
         rows = rest_json("GET", f"{supabase_url}/rest/v1/knowledge_chunks", service_key, None, query)
         if isinstance(rows, list):
             for row in rows:
@@ -2883,6 +3521,8 @@ def main() -> int:
     if args.index and args.dry_run:
         indexable = [entry for entry in all_entries if is_indexable_entry(entry)[0]]
         blocked = [{"key": entry.get("key"), "reason": is_indexable_entry(entry)[1]} for entry in all_entries if not is_indexable_entry(entry)[0]]
+        for entry in all_entries:
+            entry["indexing_status"] = "dry_run_eligible" if is_indexable_entry(entry)[0] else "dry_run_blocked"
         index_result = {
             "status": "dry_run",
             "documents": len(indexable),
@@ -2901,7 +3541,16 @@ def main() -> int:
                 config = embedding_config()
                 embedding_model = config.model
                 complete_existing = existing_embedded_chunks([chunk.chunk_id for chunk in indexable_chunks], supabase_url, service_key, config) if indexable_chunks else {}
-                pending_chunks = [chunk for chunk in indexable_chunks if chunk.chunk_id not in complete_existing]
+                pending_chunks: list[ChunkRecord] = []
+                for chunk in indexable_chunks:
+                    existing_row = complete_existing.get(chunk.chunk_id)
+                    if existing_row and existing_row.get("content_hash") == chunk.content_hash:
+                        reused_vec = parse_pgvector_list(existing_row.get("embedding"))
+                        if reused_vec and len(reused_vec) == config.dimensions:
+                            chunk.embedding = reused_vec
+                            chunk.embedding_model = existing_row.get("embedding_model") or config.model
+                            continue
+                    pending_chunks.append(chunk)
                 if pending_chunks:
                     generated_model, embedding_warnings = embedding_batches(pending_chunks, config)
                     if generated_model:
@@ -2929,20 +3578,33 @@ def main() -> int:
                 for entry in all_entries:
                     ok_to_index, block_reason = is_indexable_entry(entry)
                     if not ok_to_index:
+                        entry["indexing_status"] = "skipped_blocked"
                         document_results.append({"key": entry.get("key"), "status": "skipped_blocked", "chunks": int(entry.get("chunks", 0)), "pending_chunks": 0, "detail": block_reason})
                         continue
                     spec = SourceSpec.from_dict(entry)
                     document = build_document_row(spec, entry)
                     provisions = [ProvisionRecord(**prov) for prov in entry.get("provision_records", [])]
-                    pending_for_document = [ChunkRecord(**chunk) for chunk in entry.get("chunk_records", []) if chunk.get("chunk_id") not in complete_existing]
+                    chunks_for_document: list[ChunkRecord] = []
+                    for chunk_dict in entry.get("chunk_records", []):
+                        c_obj = ChunkRecord(**chunk_dict)
+                        ex = complete_existing.get(c_obj.chunk_id)
+                        already_linked = (
+                            ex is not None
+                            and ex.get("content_hash") == c_obj.content_hash
+                            and ex.get("chunking_version") == CHUNKING_VERSION
+                            and (not c_obj.provision_key or ex.get("provision_id") is not None)
+                        )
+                        if not already_linked:
+                            chunks_for_document.append(c_obj)
                     try:
-                        ok, detail = index_document(spec, document, pending_for_document, supabase_url, service_key, config, provisions=provisions)
+                        ok, detail = index_document(spec, document, chunks_for_document, supabase_url, service_key, config, provisions=provisions)
+                        entry["indexing_status"] = "indexed" if ok else "failed"
                         document_results.append({
                             "key": entry["key"],
                             "status": "indexed" if ok else "failed",
                             "chunks": int(entry.get("chunks", 0)),
                             "provisions": len(provisions),
-                            "pending_chunks": len(pending_for_document),
+                            "pending_chunks": len(chunks_for_document),
                             "detail": detail,
                         })
                         if ok:
@@ -2952,13 +3614,14 @@ def main() -> int:
                         else:
                             index_errors.append(f"{entry['key']}: {detail}")
                     except Exception as exc:  # noqa: BLE001
+                        entry["indexing_status"] = "failed"
                         index_errors.append(f"{entry['key']}: {exc}")
                         document_results.append({
                             "key": entry["key"],
                             "status": "failed",
                             "chunks": int(entry.get("chunks", 0)),
                             "provisions": len(provisions),
-                            "pending_chunks": len(pending_for_document),
+                            "pending_chunks": len(chunks_for_document),
                             "detail": str(exc),
                         })
                 index_result = {
@@ -2975,7 +3638,13 @@ def main() -> int:
     freshness_summary = _count_by(all_entries, lambda e: str((e.get("freshness") or {}).get("freshness_status") or "unknown"))
     provisions_total = sum(int(entry.get("provisions", 0)) for entry in all_entries)
 
+    collections_list = [col for entry in entries for col in flatten_collections(entry)]
     if args.index_existing and existing_manifest is not None:
+        status_by_key = {str(e.get("key")): str(e.get("indexing_status") or "") for e in all_entries}
+        updated_docs = [
+            {**doc, "indexing_status": status_by_key.get(str(doc.get("key")), doc.get("indexing_status", "not_requested"))}
+            for doc in existing_manifest.get("documents", [])
+        ]
         summary = {
             **existing_manifest,
             "retrieval_date": RETRIEVAL_DATE,
@@ -2987,6 +3656,7 @@ def main() -> int:
             "freshness_summary": freshness_summary,
             "provisions_total": provisions_total,
             "index": index_result,
+            "documents": updated_docs,
         }
     else:
         summary = {
@@ -2999,6 +3669,7 @@ def main() -> int:
             "freshness_summary": freshness_summary,
             "provisions_total": provisions_total,
             "index": index_result,
+            "collections": collections_list,
             "documents": [
                 {k: v for k, v in flat.items() if k not in {"chunk_records", "provision_records"}}
                 for entry in entries

@@ -3,21 +3,21 @@
     "key": "bns-2023",
     "title": "Bharatiya Nyaya Sanhita, 2023",
     "short_title": "BNS 2023",
-    "publisher": "Ministry of Home Affairs, Government of India",
-    "authority_name": "Ministry of Home Affairs (MHA)",
-    "source_url": "https://www.mha.gov.in/sites/default/files/2024-04/250883_english_01042024.pdf",
-    "canonical_url": "https://www.mha.gov.in/sites/default/files/2024-04/250883_english_01042024.pdf",
+    "publisher": "Ministry of Law and Justice (Legislative Department), Government of India (Gazette of India)",
+    "authority_name": "Ministry of Home Affairs (MHA) / Legislative Department",
+    "source_url": "https://egazette.gov.in/WriteReadData/2023/250883.pdf",
+    "canonical_url": "https://egazette.gov.in/WriteReadData/2023/250883.pdf",
     "document_type": "legislation",
     "source_tier": "curated_official",
     "jurisdiction": "India",
     "territorial_scope": "All India",
     "language": "en",
-    "version": "enacted 2023; MHA English publication 1 April 2024",
-    "act_number": null,
-    "notification_number": null,
-    "enactment_date": null,
-    "publication_date": "2024-04-01",
-    "effective_from": null,
+    "version": "Act No. 45 of 2023 (Gazette of India CG-DL-E-25122023-250883)",
+    "act_number": "Act No. 45 of 2023",
+    "notification_number": "CG-DL-E-25122023-250883",
+    "enactment_date": "2023-12-25",
+    "publication_date": "2023-12-25",
+    "effective_from": "2024-07-01",
     "effective_to": null,
     "commencement_status": "in_force",
     "audience_scope": "general_public",
@@ -49,21 +49,21 @@
     "key": "bsa-2023",
     "title": "Bharatiya Sakshya Adhiniyam, 2023",
     "short_title": "BSA 2023",
-    "publisher": "Ministry of Home Affairs, Government of India",
-    "authority_name": "Ministry of Home Affairs (MHA)",
-    "source_url": "https://www.mha.gov.in/sites/default/files/2024-04/250882_english_01042024_0.pdf",
-    "canonical_url": "https://www.mha.gov.in/sites/default/files/2024-04/250882_english_01042024_0.pdf",
+    "publisher": "Ministry of Law and Justice (Legislative Department), Government of India (Gazette of India)",
+    "authority_name": "Ministry of Home Affairs (MHA) / Legislative Department",
+    "source_url": "https://egazette.gov.in/WriteReadData/2023/250882.pdf",
+    "canonical_url": "https://egazette.gov.in/WriteReadData/2023/250882.pdf",
     "document_type": "legislation",
     "source_tier": "curated_official",
     "jurisdiction": "India",
     "territorial_scope": "All India",
     "language": "en",
-    "version": "enacted 2023; MHA English publication 1 April 2024",
-    "act_number": null,
-    "notification_number": null,
-    "enactment_date": null,
-    "publication_date": "2024-04-01",
-    "effective_from": null,
+    "version": "Act No. 47 of 2023 (Gazette of India CG-DL-E-25122023-250882)",
+    "act_number": "Act No. 47 of 2023",
+    "notification_number": "CG-DL-E-25122023-250882",
+    "enactment_date": "2023-12-25",
+    "publication_date": "2023-12-25",
+    "effective_from": "2024-07-01",
     "effective_to": null,
     "commencement_status": "in_force",
     "audience_scope": "general_public",
@@ -91,21 +91,21 @@
     "key": "bnss-2023",
     "title": "Bharatiya Nagarik Suraksha Sanhita, 2023",
     "short_title": "BNSS 2023",
-    "publisher": "Ministry of Home Affairs, Government of India",
-    "authority_name": "Ministry of Home Affairs (MHA)",
-    "source_url": "https://www.mha.gov.in/sites/default/files/2024-04/250884_2_english_01042024.pdf",
-    "canonical_url": "https://www.mha.gov.in/sites/default/files/2024-04/250884_2_english_01042024.pdf",
+    "publisher": "Ministry of Law and Justice (Legislative Department), Government of India (Gazette of India)",
+    "authority_name": "Ministry of Home Affairs (MHA) / Legislative Department",
+    "source_url": "https://egazette.gov.in/WriteReadData/2023/250884.pdf",
+    "canonical_url": "https://egazette.gov.in/WriteReadData/2023/250884.pdf",
     "document_type": "legislation",
     "source_tier": "curated_official",
     "jurisdiction": "India",
     "territorial_scope": "All India",
     "language": "en",
-    "version": "enacted 2023; MHA English publication 1 April 2024",
-    "act_number": null,
-    "notification_number": null,
-    "enactment_date": null,
-    "publication_date": "2024-04-01",
-    "effective_from": null,
+    "version": "Act No. 46 of 2023 (Gazette of India CG-DL-E-25122023-250884)",
+    "act_number": "Act No. 46 of 2023",
+    "notification_number": "CG-DL-E-25122023-250884",
+    "enactment_date": "2023-12-25",
+    "publication_date": "2023-12-25",
+    "effective_from": "2024-07-01",
     "effective_to": null,
     "commencement_status": "in_force",
     "audience_scope": "general_public",
@@ -320,7 +320,17 @@
       }
     ],
     "metadata": {
-      "child_key": "information-technology-act-2000"
+      "child_key": "information-technology-act-2000",
+      "meity_slug": "information-technology-act-2000-2",
+      "include_title_patterns": [
+        "IT Act 2000",
+        "IT (Amendment) Act 2008",
+        "Jan Vishwas",
+        "Adjudicating Officer"
+      ],
+      "exclude_title_patterns": [
+        "Expert Committee"
+      ]
     }
   },
   {
@@ -424,7 +434,7 @@
     "audience_scope": "general_public",
     "expected_terms": [
       "DIGITAL PERSONAL DATA PROTECTION ACT",
-      "MINISTRY OF ELECTRONICS"
+      "MINISTRY OF LAW AND JUSTICE"
     ],
     "source_kind": "pdf",
     "resolver": null,
@@ -576,7 +586,7 @@
     "commencement_status": "partially_commenced",
     "audience_scope": "general_public",
     "expected_terms": [
-      "DIGITAL PERSONAL DATA PROTECTION"
+      "DATA PROTECTION"
     ],
     "source_kind": "collection",
     "resolver": "dpdp-rules",
@@ -704,12 +714,12 @@
   },
   {
     "key": "pocso-rules-2020-collection",
-    "title": "Protection of Children from Sexual Offences Rules, 2020 (Mission Vatsalya WCD Collection)",
+    "title": "Protection of Children from Sexual Offences Rules, 2020 (Official NIC High Court Compendium)",
     "short_title": "POCSO Rules 2020",
-    "publisher": "Ministry of Women and Child Development, Government of India",
+    "publisher": "Ministry of Women and Child Development, Government of India (hosted on NIC High Court repository)",
     "authority_name": "Ministry of Women and Child Development (MWCD)",
-    "source_url": "https://missionvatsalya.wcd.gov.in/act-and-rules",
-    "canonical_url": "https://missionvatsalya.wcd.gov.in/act-and-rules",
+    "source_url": "https://thc.nic.in/Central%20Governmental%20Rules/Protection%20of%20Children%20from%20Sexual%20Offences%20Rules,%202020.pdf",
+    "canonical_url": "https://thc.nic.in/Central%20Governmental%20Rules/Protection%20of%20Children%20from%20Sexual%20Offences%20Rules,%202020.pdf",
     "document_type": "rule",
     "source_tier": "curated_official",
     "jurisdiction": "India",
@@ -728,8 +738,8 @@
       "PROTECTION OF CHILDREN",
       "RULES"
     ],
-    "source_kind": "collection",
-    "resolver": "pocso-rules",
+    "source_kind": "pdf",
+    "resolver": null,
     "supersedes": [],
     "related_documents": [
       "pocso-act-2012",
@@ -738,7 +748,8 @@
     "review_status": "pending_review",
     "provision_overrides": [],
     "metadata": {
-      "corrigendum": "G.S.R. 188(E) dated 2020-03-17 (Hindi text corrigendum)"
+      "corrigendum": "G.S.R. 188(E) dated 2020-03-17 (Hindi text corrigendum)",
+      "historical_collection_url": "https://missionvatsalya.wcd.gov.in/act-and-rules"
     }
   },
   {
@@ -904,8 +915,8 @@
     "short_title": "NCRP FAQs",
     "publisher": "National Cyber Crime Reporting Portal, Government of India",
     "authority_name": "Indian Cyber Crime Coordination Centre (I4C) / MHA",
-    "source_url": "https://www.cybercrime.gov.in/Webform/FAQ.aspx",
-    "canonical_url": "https://www.cybercrime.gov.in/Webform/FAQ.aspx",
+    "source_url": "https://cybercrime.gov.in/",
+    "canonical_url": "https://cybercrime.gov.in/",
     "document_type": "faq",
     "source_tier": "curated_official",
     "jurisdiction": "India",
@@ -921,10 +932,10 @@
     "commencement_status": "guidance_active",
     "audience_scope": "general_public",
     "expected_terms": [
-      "CYBER CRIME"
+      "NATIONAL CYBERCRIME REPORTING PORTAL"
     ],
     "source_kind": "html",
-    "resolver": null,
+    "resolver": "cybercrime-angular-faqs",
     "supersedes": [],
     "related_documents": [
       "ncrp-citizen-manual",
@@ -1094,8 +1105,8 @@
     "short_title": "CERT-In Citizen Advisories",
     "publisher": "Indian Computer Emergency Response Team (CERT-In), MeitY, Government of India",
     "authority_name": "Indian Computer Emergency Response Team (CERT-In)",
-    "source_url": "https://www.cert-in.org.in/",
-    "canonical_url": "https://www.cert-in.org.in/",
+    "source_url": "https://www.cert-in.org.in/s2cMainServlet?pageid=PUBWEL01",
+    "canonical_url": "https://www.cert-in.org.in/s2cMainServlet?pageid=PUBWEL01",
     "document_type": "advisory",
     "source_tier": "curated_official",
     "jurisdiction": "India",
@@ -1168,8 +1179,8 @@
     "short_title": "Maharashtra SLSA Legal Aid",
     "publisher": "Maharashtra State Legal Services Authority",
     "authority_name": "Maharashtra State Legal Services Authority (MSLSA)",
-    "source_url": "https://legalservices.maharashtra.gov.in/",
-    "canonical_url": "https://legalservices.maharashtra.gov.in/",
+    "source_url": "https://maharashtra.nalsa.gov.in/",
+    "canonical_url": "https://maharashtra.nalsa.gov.in/",
     "document_type": "legal_aid_guidance",
     "source_tier": "curated_official",
     "jurisdiction": "Maharashtra",
@@ -1198,7 +1209,8 @@
     "review_status": "verified",
     "provision_overrides": [],
     "metadata": {
-      "helplines": ["15100", "1800222324"]
+      "helplines": ["15100", "1800222324"],
+      "legacy_url": "https://legalservices.maharashtra.gov.in/"
     }
   },
   {
@@ -1265,7 +1277,7 @@
     "commencement_status": "guidance_active",
     "audience_scope": "law_enforcement_and_legal_aid",
     "expected_terms": [
-      "MAHARASHTRA POLICE"
+      "MAHARASHTRA STATE POLICE"
     ],
     "source_kind": "html",
     "resolver": null,
@@ -1404,8 +1416,8 @@
     "short_title": "K.S. Puttaswamy v. Union of India (2017)",
     "publisher": "Supreme Court of India",
     "authority_name": "Supreme Court of India",
-    "source_url": "https://www.sci.gov.in/supremecourt/2012/35071/35071_2012_Judgement_24-Aug-2017.pdf",
-    "canonical_url": "https://www.sci.gov.in/supremecourt/2012/35071/35071_2012_Judgement_24-Aug-2017.pdf",
+    "source_url": "https://api.sci.gov.in/supremecourt/2012/35071/35071_2012_Judgement_24-Aug-2017.pdf",
+    "canonical_url": "https://api.sci.gov.in/supremecourt/2012/35071/35071_2012_Judgement_24-Aug-2017.pdf",
     "document_type": "judgment",
     "source_tier": "curated_official",
     "jurisdiction": "India",

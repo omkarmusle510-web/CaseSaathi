@@ -591,5 +591,195 @@ class LegalChunkingAndIdempotentIndexingTests(unittest.TestCase):
         self.assertEqual(key_to_id["dup-act:section:66E::#dup2"], "prov-0")
 
 
+class RecoveryRegressionTests(unittest.TestCase):
+    def test_pdf_mime_and_octet_stream_validation_and_html_rejection(self) -> None:
+        pdf_bytes = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF"
+        offset_pdf = b"\x81\x02\x02\x00%PDF-1.4\n1 0 obj\n%%EOF"
+        html_error = b"<!DOCTYPE html><html><title>404 Not Found</title><body>Page Not Found</body></html>"
+
+        self.assertTrue(ingest.looks_like_pdf(pdf_bytes, "application/pdf"))
+        self.assertTrue(ingest.looks_like_pdf(pdf_bytes, "application/octet-stream"))
+        self.assertTrue(ingest.looks_like_pdf(offset_pdf, "application/octet-stream"))
+        # HTML disguised with application/pdf MIME must still be rejected
+        self.assertFalse(ingest.looks_like_pdf(html_error, "application/pdf"))
+
+        spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item(expected_terms=["SAMPLE ACT"]))
+        with patch.object(ingest, "request_bytes", return_value=(html_error, "text/html", "https://www.meity.gov.in/404", None)):
+            with tempfile.TemporaryDirectory() as tmp:
+                with patch.object(ingest, "RAW_DIR", Path(tmp)):
+                    result = ingest.process_source(spec)
+        self.assertEqual(result["verification_status"], "blocked")
+        self.assertEqual(result["review_status"], "verified")  # review_status stays independent
+        self.assertEqual(result["extraction_status"], "failed_html_error_page")
+        self.assertIn("HTML", result["error"])
+
+    def test_redirect_and_corrupted_truncated_pdf_handling(self) -> None:
+        class FakeResp:
+            status = 200
+
+            def __init__(self, payload: bytes, final_url: str, ctype: str):
+                self._payload = payload
+                self._url = final_url
+                self.headers = type("H", (), {"get_content_type": lambda _self: ctype})()
+
+            def read(self) -> bytes:
+                return self._payload
+
+            def geturl(self) -> str:
+                return self._url
+
+            def __enter__(self) -> "FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        valid_pdf = b"%PDF-1.6\n%fake\n%%EOF"
+        with patch.object(
+            ingest,
+            "urlopen",
+            return_value=FakeResp(valid_pdf, "https://www.meity.gov.in/redirected/final.pdf", "application/octet-stream"),
+        ):
+            body, ctype, eff, warn = ingest.request_bytes("https://www.meity.gov.in/original.pdf")
+        self.assertEqual(body, valid_pdf)
+        self.assertEqual(ctype, "application/octet-stream")
+        self.assertEqual(eff, "https://www.meity.gov.in/redirected/final.pdf")
+        self.assertIsNone(warn)
+
+        spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item())
+        with self.assertRaisesRegex(RuntimeError, "Corrupted or truncated PDF"):
+            ingest.extract_pdf(spec, b"%PDF-1.7\ngarbage-corrupt-body", pdf_backend="pypdfium2")
+
+        with patch.object(ingest, "_extract_native_pages_pypdf", return_value=[{"page": 1, "text": "1. Title.—Text enough words to pass native check safely for test."}]), \
+             patch.object(ingest, "is_unusable_page_text", return_value=(False, None)):
+            _, _, warns, _, _ = ingest.extract_pdf(spec, b"%PDF-1.7\n1 0 obj\n" + (b"x" * 260) + b"\nno eof marker", pdf_backend="pypdf")
+        self.assertTrue(any("%%EOF" in w for w in warns))
+
+    def test_collection_multiple_links_and_deduplication_and_space_url(self) -> None:
+        encoded = ingest.canonicalize_url("https://i4c.mha.gov.in/theme/resources/User manual 1930.pdf")
+        self.assertEqual(encoded, "https://i4c.mha.gov.in/theme/resources/User%20manual%201930.pdf")
+
+        html = (
+            b"<html><body>"
+            b'<a href="/static/rules-2025.pdf">DPDP Rules 2025</a>'
+            b'<a href="/static/rules-2025.pdf?utm_source=nav">DPDP Rules 2025</a>'
+            b'<a href="/static/corrigendum-2025.pdf">Corrigendum to DPDP Rules 2025</a>'
+            b"</body></html>"
+        )
+        col_spec = ingest.SourceSpec.from_dict(
+            _make_sample_catalog_item(
+                key="dpdp-rules-2025-collection",
+                source_url="https://www.meity.gov.in/documents/act-and-policies/dpdp",
+                canonical_url="https://www.meity.gov.in/documents/act-and-policies/dpdp",
+                document_type="rule",
+                source_kind="collection",
+                resolver="dpdp-rules",
+                expected_terms=["DATA PROTECTION"],
+            )
+        )
+        with patch.object(ingest, "request_bytes", return_value=(html, "text/html", col_spec.source_url, None)):
+            children = ingest.resolve_collection_links(col_spec)
+        self.assertEqual(len(children), 2)
+        self.assertEqual([c.document_type for c in children], ["rule", "corrigendum"])
+
+    def test_line_break_terms_unverified_rejection_and_relative_commencement(self) -> None:
+        spec = ingest.SourceSpec.from_dict(
+            _make_sample_catalog_item(
+                key="dpdp-notif",
+                expected_terms=["DIGITAL PERSONAL DATA PROTECTION"],
+                review_status="pending_review",
+            )
+        )
+        ver_status, rev_status, warns = ingest.verify_source(
+            spec,
+            b"%PDF-1.6\n%%EOF",
+            "application/octet-stream",
+            "of the Digital\nPersonal\u0002 Data   Protection Act, 2023",
+        )
+        self.assertEqual(ver_status, "verified_official")
+        self.assertEqual(rev_status, "pending_review")
+        self.assertEqual(warns, [])
+
+        # Missing expected terms -> needs_review while preserving catalog review_status, and rejected from index
+        bad_ver, bad_rev, bad_warns = ingest.verify_source(spec, b"%PDF-1.6\n%%EOF", "application/pdf", "unrelated tender document")
+        self.assertEqual(bad_ver, "needs_review")
+        self.assertEqual(bad_rev, "pending_review")
+        self.assertTrue(bad_warns)
+        self.assertFalse(ingest.is_indexable_entry({"verification_status": bad_ver, "review_status": bad_rev})[0])
+
+        gsr_text = (
+            "New Delhi, the 13th November, 2025\n"
+            "G.S.R. 843(E).—Central Government hereby appoints—\n"
+            "(a) the date of publication of this notification in the Official Gazette as the date on which "
+            "the provisions of section 2 and sections 18 of the said Act shall come into force;\n"
+            "(b) one year from the date of publication of this gazette on which the provisions of "
+            "sub-section (9) of section 6 and clause (d) of sub-section (1) of section 27 of the said Act shall come into force.\n"
+            "(c) eighteen months from the date of publication of this gazette, on which the provision of "
+            "sections 3 and 11 of the said Act shall come into force."
+        )
+        sched = ingest.parse_commencement_schedule(gsr_text)
+        by_num = {(item["provision_number"], item["effective_from"]) for item in sched}
+        self.assertIn(("2", "2025-11-13"), by_num)
+        self.assertIn(("6", "2026-11-13"), by_num)
+        self.assertIn(("27", "2026-11-13"), by_num)
+        self.assertIn(("3", "2027-05-13"), by_num)
+
+    def test_idempotent_provision_rerun_does_not_reinsert_duplicates(self) -> None:
+        spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item(key="idem-act"))
+        pages = [{"page": 1, "text": "66E. Privacy.—(1) Punishment for capturing private image."}]
+        provs = ingest.parse_legal_provisions(spec, pages)
+        existing_rows = [
+            {
+                "id": f"prov-{i}",
+                "act_key": p.act_key,
+                "provision_type": p.provision_type,
+                "provision_number": p.provision_number,
+                "subsection_number": p.subsection_number,
+                "clause_number": p.clause_number,
+                "content_hash": p.content_hash,
+            }
+            for i, p in enumerate(provs)
+        ]
+        methods_called: list[str] = []
+
+        def fake_rest(method: str, url: str, key: str, payload: object, query: str = "") -> object:
+            methods_called.append(method)
+            if method == "GET":
+                return existing_rows
+            if method == "POST":
+                raise AssertionError("No duplicate POST expected for already-present identical provisions")
+            return []
+
+        mapping = ingest.upsert_provisions(provs, "doc-1", "https://example.supabase.co", "service-key", rest_fn=fake_rest)
+        self.assertEqual(mapping["idem-act:section:66E::"], "prov-0")
+        self.assertNotIn("POST", methods_called)
+
+    def test_whole_page_form_extraction_html_stub_guard_and_marginalia_parsing(self) -> None:
+        # Whole-page JSP <form> wrapper (e.g. CERT-In) must not strip main portal content
+        jsp_html = (
+            b"<html><head><title>CERT-In Home</title></head><body><form name='homePage'>"
+            b"<div><table><tr><td><h2>CERT-In Cyber Advisories</h2>"
+            b"<p>Official advisories on cyber security incidents, vulnerabilities, and citizen reporting guidance in India.</p>"
+            b"</td></tr></table></div></form></body></html>"
+        )
+        cert_spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item(key="certin", source_kind="html", document_type="advisory", expected_terms=["CERT-In"]))
+        _, cert_text, _, _, _ = ingest.extract_html(cert_spec, jsp_html)
+        self.assertIn("CERT-In Cyber Advisories", cert_text)
+        ver, _, _ = ingest.verify_source(cert_spec, jsp_html, "text/html", cert_text)
+        self.assertEqual(ver, "verified_official")
+
+        # Tiny stub HTML (like 112.gov.in 26-byte cookie stub) must be flagged needs_review even if title matches
+        stub_spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item(key="erss-112", source_kind="html", document_type="emergency_guidance", expected_terms=["112"]))
+        stub_ver, _, stub_warns = ingest.verify_source(stub_spec, b"<html><title>112.gov.in</title></html>", "text/html", "## 112.gov.in\n112.gov.in")
+        self.assertEqual(stub_ver, "needs_review")
+        self.assertTrue(any("insufficient readable content" in w for w in stub_warns))
+
+        # Gazette marginalia section format without em-dash (e.g. BNS s.77) must parse cleanly
+        bns_spec = ingest.SourceSpec.from_dict(_make_sample_catalog_item(key="bns-gazette"))
+        gaz_pages = [{"page": 1, "text": "CHAPTER V\nOF OFFENCES AGAINST WOMAN\n77. Whoever watches or captures the image of a woman engaging in a private act shall be punished."}]
+        gaz_provs = ingest.parse_legal_provisions(bns_spec, gaz_pages)
+        self.assertEqual([p.provision_number for p in gaz_provs], ["77"])
+
+
 if __name__ == "__main__":
     unittest.main()
