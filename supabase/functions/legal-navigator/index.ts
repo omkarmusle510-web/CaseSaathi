@@ -268,6 +268,7 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     if (request.method !== "POST") return json({ error: "POST required." }, 405);
+    const requestId = crypto.randomUUID();
     const { userId, client } = await authenticatedContext(request);
     const body = (await request.json()) as Body;
     const query = trimQuery(body.query);
@@ -356,10 +357,10 @@ Deno.serve(async (request) => {
           }),
         generateAnswer: async ({ system, user }) => {
           if (!resolvedLlm) throw new Error("LLM provider not configured.");
-          const payload = await providerJson(`${resolvedLlm.baseUrl}/chat/completions`, resolvedLlm.key, resolvedLlm.provider, {
+          const baseRequestBody: Record<string, unknown> = {
             model: resolvedLlm.model,
             temperature: 0.1,
-            max_tokens: 2200,
+            max_tokens: 3600,
             ...(resolvedLlm.provider === "groq" && resolvedLlm.reasoningEffort
               ? { reasoning_effort: resolvedLlm.reasoningEffort }
               : {}),
@@ -367,16 +368,53 @@ Deno.serve(async (request) => {
               { role: "system", content: system },
               { role: "user", content: user },
             ],
-          });
+          };
+          let payload: Record<string, unknown>;
+          if (resolvedLlm.provider === "nvidia") {
+            try {
+              payload = await providerJson(`${resolvedLlm.baseUrl}/chat/completions`, resolvedLlm.key, resolvedLlm.provider, {
+                ...baseRequestBody,
+                response_format: { type: "json_object" },
+              });
+            } catch (err) {
+              const message = err instanceof Error ? err.message : "";
+              if (/HTTP 400|HTTP 422/.test(message)) {
+                payload = await providerJson(`${resolvedLlm.baseUrl}/chat/completions`, resolvedLlm.key, resolvedLlm.provider, baseRequestBody);
+              } else {
+                throw err;
+              }
+            }
+          } else {
+            payload = await providerJson(`${resolvedLlm.baseUrl}/chat/completions`, resolvedLlm.key, resolvedLlm.provider, baseRequestBody);
+          }
           const choices = Array.isArray(payload.choices) ? payload.choices : [];
-          const message = choices[0] && typeof choices[0] === "object" ? (choices[0] as { message?: unknown }).message : null;
-          const content = message && typeof message === "object" ? (message as { content?: unknown }).content : null;
-          return { content: typeof content === "string" ? content : null, model: resolvedLlm.model };
+          const choice = choices[0] && typeof choices[0] === "object" ? (choices[0] as { message?: unknown; finish_reason?: unknown }) : null;
+          const message = choice?.message && typeof choice.message === "object" ? (choice.message as { content?: unknown }) : null;
+          const content = typeof message?.content === "string" ? message.content : null;
+          console.info("[legal-navigator]", JSON.stringify({
+            requestId,
+            stage: "llm_response",
+            provider: resolvedLlm.provider,
+            model: resolvedLlm.model,
+            choices: choices.length,
+            finishReason: typeof choice?.finish_reason === "string" ? choice.finish_reason : null,
+            contentLen: content ? content.length : 0,
+          }));
+          return { content, model: resolvedLlm.model };
         },
       },
     );
 
     const { _internal, ...publicEnvelope } = result;
+    console.info("[legal-navigator]", JSON.stringify({
+      requestId,
+      stage: "complete",
+      retrievalStatus: publicEnvelope.retrieval.status,
+      answerStatus: publicEnvelope.answer.status,
+      generationStatus: publicEnvelope.retrieval.diagnostics.generation_status || null,
+      generationAttempts: publicEnvelope.retrieval.diagnostics.generation_attempts || 0,
+      generationError: publicEnvelope.retrieval.diagnostics.generation_error || null,
+    }));
     if (_internal.researchResult) {
       const persistence = await persistResearchArtifacts(userId, _internal.researchResult, {
         answerType: publicEnvelope.answer.answer_type,

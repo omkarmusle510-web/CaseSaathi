@@ -3200,6 +3200,70 @@ function buildDeterministicLimitations(
   return [...new Set(notes)].slice(0, 6);
 }
 
+function extractJsonObject(rawContent: string): Record<string, unknown> | null {
+  const trimmed = rawContent.trim();
+  if (!trimmed) return null;
+
+  const candidates: string[] = [];
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenceMatch?.[1]) candidates.push(fenceMatch[1].trim());
+  candidates.push(trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Fall through to balanced-brace scanning on this candidate.
+    }
+  }
+
+  // Scan balanced JSON object slices while respecting quoted strings and escapes.
+  for (let start = 0; start < trimmed.length; start += 1) {
+    if (trimmed[start] !== "{") continue;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let end = start; end < trimmed.length; end += 1) {
+      const ch = trimmed[end];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === "\"") {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === "\"") {
+        inString = true;
+      } else if (ch === "{") {
+        depth += 1;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          const slice = trimmed.slice(start, end + 1);
+          try {
+            const parsed = JSON.parse(slice);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              return parsed as Record<string, unknown>;
+            }
+          } catch {
+            // Try next opening brace.
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 export function parseAndAuditStructuredResponse(params: {
   rawContent: string;
   classification: QueryClassification;
@@ -3213,12 +3277,8 @@ export function parseAndAuditStructuredResponse(params: {
   answer: StructuredAnswerEnvelope | null;
   audit: CitationAuditResult | null;
 } {
-  let parsed: Record<string, unknown>;
-  try {
-    const cleaned = params.rawContent.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-    parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned) as Record<string, unknown>;
-  } catch {
+  const parsed = extractJsonObject(params.rawContent);
+  if (!parsed) {
     return { valid: false, status: "invalid_provider_output", answer: null, audit: null };
   }
 
@@ -3315,6 +3375,9 @@ export type RetrievalDiagnostics = {
   sufficiency_status: EvidenceSufficiencyStatus;
   sufficiency_reasons: string[];
   missing_sub_topics: string[];
+  generation_status?: "grounded" | "citation_audit_failed" | "provider_error" | "invalid_provider_output";
+  generation_attempts?: number;
+  generation_error?: string | null;
 };
 
 export type PipelineDeps = {
@@ -3823,17 +3886,29 @@ export async function executeLegalNavigatorPipeline(request: PipelineRequest, de
 
   let generationStatus: "grounded" | "citation_audit_failed" | "provider_error" | "invalid_provider_output" = "provider_error";
   let generatedEnvelope: StructuredAnswerEnvelope | null = null;
+  let generationAttempts = 0;
+  let generationError: string | null = null;
 
   if (deps.generateAnswer) {
-    try {
-      const prompt = buildAdaptiveGenerationPrompt({
-        classification,
-        context: answerContext,
-        sufficiency,
-        safetyCategory,
-      });
-      const rawGen = await deps.generateAnswer({ system: prompt.system, user: prompt.user });
-      if (typeof rawGen.content === "string" && rawGen.content.trim()) {
+    const prompt = buildAdaptiveGenerationPrompt({
+      classification,
+      context: answerContext,
+      sufficiency,
+      safetyCategory,
+    });
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      generationAttempts = attempt + 1;
+      const systemPrompt = attempt === 0
+        ? prompt.system
+        : `${prompt.system} IMPORTANT: Your previous response was empty or not valid JSON. Return one complete, valid JSON object matching the exact schema, keep applicable_provisions summaries concise (do not paste long verbatim forms), and cite only exact CHUNK_ID values from the retrieved passages.`;
+      try {
+        const rawGen = await deps.generateAnswer({ system: systemPrompt, user: prompt.user });
+        if (typeof rawGen.content !== "string" || !rawGen.content.trim()) {
+          generationStatus = "invalid_provider_output";
+          generationError = "empty_provider_response";
+          continue;
+        }
         const audited = parseAndAuditStructuredResponse({
           rawContent: rawGen.content,
           classification,
@@ -3844,16 +3919,35 @@ export async function executeLegalNavigatorPipeline(request: PipelineRequest, de
         });
         generationStatus = audited.status;
         generatedEnvelope = audited.answer;
+        if (audited.status === "grounded") {
+          generationError = null;
+          break;
+        }
+        if (audited.status === "citation_audit_failed") {
+          generationError = "citation_audit_failed";
+          break;
+        }
+        generationError = "malformed_json";
+      } catch (err) {
+        generationStatus = "provider_error";
+        generationError = err instanceof Error ? err.message.slice(0, 160) : "provider_request_failed";
+        break;
       }
-    } catch {
-      generationStatus = "provider_error";
     }
+  } else {
+    generationError = "generator_not_configured";
   }
+
+  diagnostics.generation_status = generationStatus;
+  diagnostics.generation_attempts = generationAttempts;
+  diagnostics.generation_error = generationError;
 
   if (generationStatus === "citation_audit_failed") {
     warnings.push("The generated claims did not pass exact-ID, statutory-accuracy, and source-text support checks, so unsupported statements were withheld. The retrieved passages are shown for review instead.");
+  } else if (generationStatus === "invalid_provider_output") {
+    warnings.push("The answer model returned malformed or incomplete structured output after bounded JSON verification. The retrieved passages are shown for review instead.");
   } else if (generationStatus !== "grounded") {
-    warnings.push("Answer generation is not available or returned invalid source references. The retrieved passages are shown for review instead.");
+    warnings.push("Answer generation is not available right now. The retrieved passages are shown for review instead.");
   }
 
   const fallbackEnvelope: StructuredAnswerEnvelope = {

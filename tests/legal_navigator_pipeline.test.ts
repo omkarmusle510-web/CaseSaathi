@@ -672,3 +672,102 @@ test("NVIDIA query embedding request uses input_type query and strictly validate
     /index did not match/,
   );
 });
+
+test("pipeline retries once on invalid_provider_output and passes citation validation when valid JSON is returned", async () => {
+  const chunk = makeChunk({
+    chunk_id: "zk_retry_66d",
+    document_id: "doc-it",
+    section_ref: "Section 66D",
+    content: "Section 66D of the Information Technology Act 2000 addresses cheating by personation using a computer resource.",
+  });
+  let calls = 0;
+  const result = await executeLegalNavigatorPipeline(
+    { query: "Someone is impersonating me online using my photos in Maharashtra.", jurisdiction: "Maharashtra" },
+    {
+      webResearchEnabled: false,
+      searchChunksV3: async () => [chunk],
+      generateAnswer: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { content: '{"answer_type":"legal","summary":"truncated mid-string', model: "nvidia/nemotron-3.5-bolt-e4b" };
+        }
+        return {
+          model: "nvidia/nemotron-3.5-bolt-e4b",
+          content: `Here is the structured response:\n\`\`\`json\n${JSON.stringify({
+            answer_type: "legal",
+            summary: "Online impersonation using another person's identity may implicate Section 66D of the IT Act.",
+            claims: [
+              {
+                text: "Section 66D of the Information Technology Act 2000 addresses cheating by personation using a computer resource.",
+                citation_ids: ["zk_retry_66d"],
+              },
+            ],
+          })}\n\`\`\``,
+        };
+      },
+    },
+  );
+
+  assert.equal(calls, 2);
+  assert.equal(result.answer.status, "grounded");
+  assert.equal(result.answer.claims.length, 1);
+  assert.equal(result.retrieval.diagnostics.generation_status, "grounded");
+  assert.equal(result.retrieval.diagnostics.generation_attempts, 2);
+  assert.equal(result.retrieval.diagnostics.generation_error, null);
+});
+
+test("pipeline abstains safely with diagnostics after bounded retry fails and never retries fabricated citation audits", async () => {
+  const chunk = makeChunk({
+    chunk_id: "zk_safe_66d",
+    document_id: "doc-it",
+    section_ref: "Section 66D",
+    content: "Section 66D of the Information Technology Act 2000 addresses cheating by personation using a computer resource.",
+  });
+
+  // 1) Repeated malformed JSON stops after 2 bounded attempts with safe abstention + diagnostics
+  let malformedCalls = 0;
+  const malformedResult = await executeLegalNavigatorPipeline(
+    { query: "What applies to fake profile impersonation?", jurisdiction: "India" },
+    {
+      webResearchEnabled: false,
+      searchChunksV3: async () => [chunk],
+      generateAnswer: async () => {
+        malformedCalls += 1;
+        return { content: "not valid json {", model: "nvidia/nemotron-3.5-bolt-e4b" };
+      },
+    },
+  );
+  assert.equal(malformedCalls, 2);
+  assert.equal(malformedResult.answer.status, "invalid_provider_output");
+  assert.equal(malformedResult.answer.answer_type, "abstention");
+  assert.deepEqual(malformedResult.answer.claims, []);
+  assert.equal(malformedResult.retrieval.diagnostics.generation_status, "invalid_provider_output");
+  assert.equal(malformedResult.retrieval.diagnostics.generation_attempts, 2);
+  assert.equal(malformedResult.retrieval.diagnostics.generation_error, "malformed_json");
+
+  // 2) Fabricated citation ID fails audit immediately without retrying or bypassing audit
+  let auditCalls = 0;
+  const auditFailedResult = await executeLegalNavigatorPipeline(
+    { query: "What applies to fake profile impersonation?", jurisdiction: "India" },
+    {
+      webResearchEnabled: false,
+      searchChunksV3: async () => [chunk],
+      generateAnswer: async () => {
+        auditCalls += 1;
+        return {
+          model: "nvidia/nemotron-3.5-bolt-e4b",
+          content: JSON.stringify({
+            answer_type: "legal",
+            summary: "Fabricated summary.",
+            claims: [{ text: "Fabricated claim.", citation_ids: ["zk_fabricated_nonexistent"] }],
+          }),
+        };
+      },
+    },
+  );
+  assert.equal(auditCalls, 1);
+  assert.equal(auditFailedResult.answer.status, "citation_audit_failed");
+  assert.equal(auditFailedResult.answer.answer_type, "abstention");
+  assert.deepEqual(auditFailedResult.answer.claims, []);
+  assert.equal(auditFailedResult.retrieval.diagnostics.generation_error, "citation_audit_failed");
+});
