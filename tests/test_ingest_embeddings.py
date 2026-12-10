@@ -12,7 +12,7 @@ class EmbeddingAdapterTests(unittest.TestCase):
     def config(self) -> ingest.EmbeddingConfig:
         return ingest.EmbeddingConfig(
             provider="nvidia",
-            model="nvidia/nemotron-3-embed-1b",
+            model="nvidia/nemotron-3.5-embed-1b",
             dimensions=2048,
             api_key="synthetic-key",
             base_url="https://integrate.api.nvidia.com/v1",
@@ -23,7 +23,7 @@ class EmbeddingAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {"NVIDIA_API_KEY": "synthetic-key"}, clear=True):
             config = ingest.embedding_config()
         self.assertEqual(config.provider, "nvidia")
-        self.assertEqual(config.model, "nvidia/nemotron-3-embed-1b")
+        self.assertEqual(config.model, "nvidia/nemotron-3.5-embed-1b")
         self.assertEqual(config.dimensions, 2048)
 
     def test_nvidia_payload_distinguishes_passage_and_query(self) -> None:

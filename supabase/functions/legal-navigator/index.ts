@@ -3,6 +3,12 @@ import { corsHeaders, errorResponse, json } from "../_shared/http.ts";
 import { sha256Hex } from "../_shared/hash.ts";
 import { resolveLlmConfig, type LlmConfig } from "../_shared/llm-config.ts";
 import {
+  buildNvidiaQueryEmbeddingRequest,
+  parseNvidiaEmbeddingResponse,
+  resolveEmbeddingConfig,
+  validateEmbeddingVector,
+} from "../_shared/embedding-config.ts";
+import {
   DEFAULT_RESEARCH_SEARCH_URL,
   executeLegalNavigatorPipeline,
   runQuestionSpecificResearch,
@@ -31,53 +37,8 @@ function trimQuery(value: unknown): string {
   return query;
 }
 
-const EMBEDDING_DIMENSIONS = 2048;
-const DEFAULT_EMBEDDING_PROVIDER = "nvidia";
-const DEFAULT_EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b";
-const DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
-const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-
-type EmbeddingConfig = {
-  provider: "nvidia" | "gemini";
-  model: string;
-  dimensions: number;
-  key: string;
-  baseUrl: string;
-};
-
-function requiredSecret(name: string, description: string): string {
-  const value = Deno.env.get(name)?.trim();
-  if (!value) throw new Error(`${description} is not configured.`);
-  return value;
-}
-
-function embeddingConfig(): EmbeddingConfig {
-  const provider = (Deno.env.get("ZENOM_EMBEDDING_PROVIDER") || DEFAULT_EMBEDDING_PROVIDER).trim().toLowerCase();
-  const model = (Deno.env.get("ZENOM_EMBEDDING_MODEL") || DEFAULT_EMBEDDING_MODEL).trim();
-  const dimensions = Number(Deno.env.get("ZENOM_EMBEDDING_DIMENSIONS") || EMBEDDING_DIMENSIONS);
-  if (!model) throw new Error("Embedding model is not configured.");
-  if (!Number.isInteger(dimensions) || dimensions !== EMBEDDING_DIMENSIONS) {
-    throw new Error(`The active embedding dimension must be ${EMBEDDING_DIMENSIONS}.`);
-  }
-  if (provider === "nvidia") {
-    return {
-      provider,
-      model,
-      dimensions,
-      key: requiredSecret("NVIDIA_API_KEY", "NVIDIA embedding provider"),
-      baseUrl: (Deno.env.get("ZENOM_NVIDIA_EMBEDDING_BASE_URL") || DEFAULT_NVIDIA_BASE_URL).replace(/\/$/, ""),
-    };
-  }
-  if (provider === "gemini") {
-    return {
-      provider,
-      model,
-      dimensions,
-      key: requiredSecret("GEMINI_API_KEY", "Gemini embedding provider"),
-      baseUrl: (Deno.env.get("ZENOM_GEMINI_EMBEDDING_BASE_URL") || DEFAULT_GEMINI_BASE_URL).replace(/\/$/, ""),
-    };
-  }
-  throw new Error(`Unsupported embedding provider '${provider}'.`);
+function embeddingConfig() {
+  return resolveEmbeddingConfig((name) => Deno.env.get(name));
 }
 
 function safeLlmConfig(): LlmConfig | null {
@@ -149,37 +110,16 @@ async function providerJson(
   throw new Error(`${provider} request failed after bounded retries.`);
 }
 
-function validateEmbeddingVector(value: unknown, dimensions: number): number[] {
-  if (!Array.isArray(value) || value.length !== dimensions || value.some((item) => typeof item !== "number" || !Number.isFinite(item))) {
-    throw new Error(`Embedding provider returned a vector that is not finite vector(${dimensions}).`);
-  }
-  return value as number[];
-}
-
 async function createEmbedding(input: string): Promise<{ vector: number[]; model: string; provider: string; dimensions: number }> {
   const config = embeddingConfig();
   if (config.provider === "nvidia") {
-    const payload = await providerJson(`${config.baseUrl}/embeddings`, config.key, config.provider, {
-      input: [input],
-      model: config.model,
-      input_type: "query",
-      encoding_format: "float",
-      truncate: "NONE",
-    });
-    const data = payload.data;
-    if (!Array.isArray(data) || data.length !== 1 || !data[0] || typeof data[0] !== "object") {
-      throw new Error("NVIDIA embedding response did not contain one result.");
-    }
-    const item = data[0] as { index?: unknown; embedding?: unknown };
-    if (item.index !== undefined && item.index !== 0) {
-      throw new Error("NVIDIA embedding response index did not match the query.");
-    }
-    return {
-      vector: validateEmbeddingVector(item.embedding, config.dimensions),
-      model: config.model,
-      provider: config.provider,
-      dimensions: config.dimensions,
-    };
+    const payload = await providerJson(
+      `${config.baseUrl}/embeddings`,
+      config.key,
+      config.provider,
+      buildNvidiaQueryEmbeddingRequest(input, config.model),
+    );
+    return parseNvidiaEmbeddingResponse(payload, config);
   }
   const payload = await providerJson(
     `${config.baseUrl}/models/${config.model}:embedContent?key=${encodeURIComponent(config.key)}`,

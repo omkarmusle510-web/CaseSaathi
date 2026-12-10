@@ -206,7 +206,7 @@ class PdfOcrAndHtmlExtractionTests(unittest.TestCase):
             "extraction_status": "ocr_low_confidence",
             "page_count": 1,
         })
-        cfg = ingest.EmbeddingConfig("nvidia", "nvidia/nemotron-3-embed-1b", 2048, "k", "https://example.com", 2)
+        cfg = ingest.EmbeddingConfig("nvidia", "nvidia/nemotron-3.5-embed-1b", 2048, "k", "https://example.com", 2)
         chunks[0].embedding = [0.1] * 2048
         chunks[0].embedding_model = cfg.model
         with self.assertRaisesRegex(RuntimeError, "refusing to index"):
@@ -362,7 +362,7 @@ class LegalChunkingAndIdempotentIndexingTests(unittest.TestCase):
         pages = [{"page": 1, "text": "3. Due diligence.—(1) An intermediary shall observe due diligence."}]
         provisions = ingest.parse_legal_provisions(spec, pages)
         chunks = ingest.build_chunks(spec, pages, "a" * 64, provisions=provisions)
-        cfg = ingest.EmbeddingConfig("nvidia", "nvidia/nemotron-3-embed-1b", 2048, "k", "https://example.com", 2)
+        cfg = ingest.EmbeddingConfig("nvidia", "nvidia/nemotron-3.5-embed-1b", 2048, "k", "https://example.com", 2)
         for chunk in chunks:
             chunk.embedding = [0.25] * 2048
             chunk.embedding_model = cfg.model

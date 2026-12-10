@@ -13,3 +13,6 @@ knowledge/raw/
 knowledge/extracted/
 knowledge/manifest.json
 .opencode/omnirush/inbox/
+.env.bak
+.env.local.bak
+

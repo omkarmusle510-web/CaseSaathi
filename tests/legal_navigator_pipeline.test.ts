@@ -11,6 +11,16 @@ import {
   type ExpandedContextRow,
   type LegalProvisionHit,
 } from "../supabase/functions/_shared/legal-research.ts";
+import {
+  DEFAULT_EMBEDDING_MODEL,
+  DEFAULT_EMBEDDING_PROVIDER,
+  DEFAULT_NVIDIA_EMBEDDING_BASE_URL,
+  EMBEDDING_DIMENSIONS,
+  buildNvidiaQueryEmbeddingRequest,
+  parseNvidiaEmbeddingResponse,
+  resolveEmbeddingConfig,
+  validateEmbeddingVector,
+} from "../supabase/functions/_shared/embedding-config.ts";
 
 function makeChunk(overrides: Partial<CorpusChunkCandidate> & { chunk_id: string; content: string }): CorpusChunkCandidate {
   return {
@@ -115,7 +125,7 @@ test("7-stage pipeline skips Tavily when approved corpus is sufficient and retur
     },
     {
       webResearchEnabled: true,
-      embedQuery: async () => ({ vector: new Array(2048).fill(0.01), provider: "nvidia", model: "nvidia/nemotron-3-embed-1b", dimensions: 2048 }),
+      embedQuery: async () => ({ vector: new Array(2048).fill(0.01), provider: "nvidia", model: "nvidia/nemotron-3.5-embed-1b", dimensions: 2048 }),
       searchChunksV3: async (params) => {
         observedPoolSizes.push(params.p_match_count);
         observedJurisdiction = params.p_jurisdiction;
@@ -611,4 +621,54 @@ test("pipeline formats parenthesized subsection_ref without double parens and en
   assert.equal(result.answer.applicable_provisions.length, 1);
   assert.equal(result.answer.applicable_provisions[0].provision, "Section 78(2)");
   assert.equal(result.answer.applicable_provisions[0].commencement_status, "in_force");
+});
+
+test("embedding config defaults to nvidia/nemotron-3.5-embed-1b, 2048 dims, and allows ZENOM_EMBEDDING_MODEL override", () => {
+  const env = (values: Record<string, string>) => (name: string) => values[name];
+  const cfg = resolveEmbeddingConfig(env({ NVIDIA_API_KEY: "synthetic-nvidia-key" }));
+  assert.equal(cfg.provider, DEFAULT_EMBEDDING_PROVIDER);
+  assert.equal(cfg.provider, "nvidia");
+  assert.equal(cfg.model, DEFAULT_EMBEDDING_MODEL);
+  assert.equal(cfg.model, "nvidia/nemotron-3.5-embed-1b");
+  assert.equal(cfg.dimensions, EMBEDDING_DIMENSIONS);
+  assert.equal(cfg.dimensions, 2048);
+  assert.equal(cfg.baseUrl, DEFAULT_NVIDIA_EMBEDDING_BASE_URL);
+
+  const overridden = resolveEmbeddingConfig(env({
+    NVIDIA_API_KEY: "synthetic-nvidia-key",
+    ZENOM_EMBEDDING_MODEL: "nvidia/custom-embed",
+  }));
+  assert.equal(overridden.model, "nvidia/custom-embed");
+
+  assert.throws(() => resolveEmbeddingConfig(env({})), /NVIDIA embedding provider is not configured/);
+  assert.throws(() => resolveEmbeddingConfig(env({
+    NVIDIA_API_KEY: "synthetic-nvidia-key",
+    ZENOM_EMBEDDING_DIMENSIONS: "1536",
+  })), /must be 2048/);
+});
+
+test("NVIDIA query embedding request uses input_type query and strictly validates 2048-dim output", () => {
+  const payload = buildNvidiaQueryEmbeddingRequest("What are my rights?", DEFAULT_EMBEDDING_MODEL);
+  assert.equal(payload.model, "nvidia/nemotron-3.5-embed-1b");
+  assert.equal(payload.input_type, "query");
+  assert.deepEqual(payload.input, ["What are my rights?"]);
+
+  const vec2048 = new Array(2048).fill(0.05);
+  const parsed = parseNvidiaEmbeddingResponse(
+    { data: [{ index: 0, embedding: vec2048 }] },
+    { provider: "nvidia", model: DEFAULT_EMBEDDING_MODEL, dimensions: 2048 },
+  );
+  assert.equal(parsed.model, "nvidia/nemotron-3.5-embed-1b");
+  assert.equal(parsed.dimensions, 2048);
+  assert.equal(parsed.vector.length, 2048);
+
+  assert.throws(() => validateEmbeddingVector(new Array(1536).fill(0.1), 2048), /vector\(2048\)/);
+  assert.throws(() => validateEmbeddingVector([Number.NaN, ...new Array(2047).fill(0)], 2048), /vector\(2048\)/);
+  assert.throws(
+    () => parseNvidiaEmbeddingResponse(
+      { data: [{ index: 1, embedding: vec2048 }] },
+      { provider: "nvidia", model: DEFAULT_EMBEDDING_MODEL, dimensions: 2048 },
+    ),
+    /index did not match/,
+  );
 });
