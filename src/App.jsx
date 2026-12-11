@@ -737,7 +737,10 @@ export default function App() {
     // validation error into Inbox or another unrelated page.
     setNotice(null);
     setActiveView(view);
-    if (typeof window !== "undefined" && window.location.hash !== `#${view}`) window.history.replaceState(null, "", `#${view}`);
+    if (typeof window !== "undefined") {
+      if (window.location.hash !== `#${view}`) window.history.replaceState(null, "", `#${view}`);
+      window.scrollTo(0, 0);
+    }
   }
 
   function handleSession(nextSession) {
@@ -1317,7 +1320,7 @@ export default function App() {
 
   if (invitationToken) return <TrustedInvitationAcceptView />;
 
-  if (activeView === "landing") return <LandingPage />;
+  if (activeView === "landing") return <LandingPage onNavigate={navigate} />;
 
   if (session && securityState.status !== "ready") {
     return securityState.status === "error"
