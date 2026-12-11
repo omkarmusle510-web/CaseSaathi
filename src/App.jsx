@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import LandingPage from "./LandingPage.jsx";
 import {
   acceptTrustedRequest,
   addIncident,
@@ -57,13 +58,14 @@ import {
   NotificationUnreadSync,
   getInvitationTokenFromLocation,
 } from "./notifications.jsx";
+import { ComplaintBuilderView } from "./complaintBuilder.jsx";
 
 const PRIMARY_VIEWS = [
   { id: "dashboard", label: "Dashboard" },
   { id: "inbox", label: "Inbox" },
   { id: "evidence", label: "Evidence Vault" },
   { id: "timeline", label: "02 — Incident Timeline" },
-  { id: "safepath", label: "Zenom SafePath" },
+  { id: "safepath", label: "CaseSaathi SafePath" },
   { id: "complaint", label: "Complaint Builder" },
 ];
 
@@ -119,8 +121,10 @@ function Icon({ name, size = 18, strokeWidth = 1.8 }) {
 }
 
 function getInitialView() {
-  if (typeof window === "undefined") return "dashboard";
+  if (typeof window === "undefined") return "landing";
   const requested = window.location.hash.replace(/^#/, "");
+  const query = new URLSearchParams(window.location.search);
+  if (!requested && !query.has("code") && !query.has("error") && !query.has("error_description")) return "landing";
   return [...PRIMARY_VIEWS, ...SECONDARY_VIEWS].some((view) => view.id === requested) ? requested : "dashboard";
 }
 
@@ -199,7 +203,7 @@ function AuthPanel({ session, onSession, onNotice, loading }) {
     setBusy(false);
     onNotice(error
       ? { type: "error", message: error.message }
-      : { type: "success", message: "Check your email for the sign-in link. No password is collected here." });
+      : { type: "success", message: "Check your email for the CaseSaathi sign-in link. No password is collected here." });
   }
 
   async function signOut() {
@@ -241,9 +245,9 @@ function Navigation({ activeView, onNavigate, onEmergency, isAdmin, workspace, u
   return (
     <>
       <aside className="sidebar" aria-label="Main navigation">
-        <button className="brand" type="button" onClick={() => onNavigate("dashboard")} aria-label="Zenom dashboard">
+        <button className="brand" type="button" onClick={() => onNavigate("dashboard")} aria-label="CaseSaathi dashboard">
           <span className="brand-mark" aria-hidden="true"><span /><span /><span /></span>
-          <span className="brand-name">zenom</span>
+          <span className="brand-name">CaseSaathi</span>
         </button>
         <div className="workspace-label">PRIVATE WORKSPACE</div>
         <nav className="primary-nav" aria-label="Primary navigation">
@@ -258,7 +262,7 @@ function Navigation({ activeView, onNavigate, onEmergency, isAdmin, workspace, u
           {isAdmin ? <button className={`nav-link admin-shortcut ${activeView === "storage-admin" ? "active" : ""}`} type="button" onClick={() => onNavigate("storage-admin")}><span className="nav-icon"><Icon name="shield" size={18} /></span><span>Admin preview</span><span className="tiny-demo">ADMIN</span></button> : null}
         </div>
       </aside>
-       <div className="mobile-topbar"><button className="brand" type="button" onClick={() => onNavigate("dashboard")} aria-label="Zenom dashboard"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></button><div><button className="icon-button emergency-icon-button" type="button" aria-label="Emergency Button" title="Emergency Button" onClick={onEmergency}><Icon name="alert" size={17} /></button><button className="icon-button" type="button" aria-label="Open settings" title="Open settings" onClick={() => onNavigate("privacy")}><Icon name="settings" size={17} /></button></div></div>
+       <div className="mobile-topbar"><button className="brand" type="button" onClick={() => onNavigate("dashboard")} aria-label="CaseSaathi dashboard"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></button><div><button className="icon-button emergency-icon-button" type="button" aria-label="Emergency Button" title="Emergency Button" onClick={onEmergency}><Icon name="alert" size={17} /></button><button className="icon-button" type="button" aria-label="Open settings" title="Open settings" onClick={() => onNavigate("privacy")}><Icon name="settings" size={17} /></button></div></div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {PRIMARY_VIEWS.map((view) => <button className={activeView === view.id ? "active" : ""} type="button" key={view.id} onClick={() => onNavigate(view.id)}><span><Icon name={iconFor(view)} size={17} /></span><small>{mobileLabel(view)}</small></button>)}
       </nav>
@@ -267,12 +271,12 @@ function Navigation({ activeView, onNavigate, onEmergency, isAdmin, workspace, u
 }
 
 function EmergencyConfirmation({ busy, trustedContactCount = 0, locationPreview, onCancel, onConfirm }) {
-  return <div className="modal-backdrop"><section className="modal emergency-confirmation" role="dialog" aria-modal="true" aria-labelledby="emergency-confirmation-title"><div className="modal-head"><div><p className="eyebrow">SAFETY ACTION</p><h2 id="emergency-confirmation-title">Trigger an emergency event?</h2></div><button className="icon-button" type="button" aria-label="Cancel" onClick={onCancel} disabled={busy}>×</button></div><p>{trustedContactCount > 0 ? `This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, notify ${trustedContactCount} linked Trusted Circle contact${trustedContactCount === 1 ? "" : "s"} inside Zenom, and lock this app.` : "This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, and lock this app. Because no linked Trusted Circle contacts are configured, no recipient will be notified."}</p><p><strong>Location is not continuously tracked.</strong> If no fresh fix is available, Zenom records the location as unavailable or uses only a timestamped snapshot still within the short freshness window.</p><EmergencyLocationPreview preview={locationPreview} /><div className="modal-actions"><button className="button secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button><button className="button danger" type="button" onClick={onConfirm} disabled={busy}>{busy ? "Activating…" : "Confirm Emergency"}</button></div></section></div>;
+  return <div className="modal-backdrop"><section className="modal emergency-confirmation" role="dialog" aria-modal="true" aria-labelledby="emergency-confirmation-title"><div className="modal-head"><div><p className="eyebrow">SAFETY ACTION</p><h2 id="emergency-confirmation-title">Trigger an emergency event?</h2></div><button className="icon-button" type="button" aria-label="Cancel" onClick={onCancel} disabled={busy}>×</button></div><p>{trustedContactCount > 0 ? `This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, notify ${trustedContactCount} linked Trusted Circle contact${trustedContactCount === 1 ? "" : "s"} inside CaseSaathi, and lock this app.` : "This will create one server-recorded emergency event, attempt one location snapshot under your existing consent and device permission, and lock this app. Because no linked Trusted Circle contacts are configured, no recipient will be notified."}</p><p><strong>Location is not continuously tracked.</strong> If no fresh fix is available, CaseSaathi records the location as unavailable or uses only a timestamped snapshot still within the short freshness window.</p><EmergencyLocationPreview preview={locationPreview} /><div className="modal-actions"><button className="button secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button><button className="button danger" type="button" onClick={onConfirm} disabled={busy}>{busy ? "Activating…" : "Confirm Emergency"}</button></div></section></div>;
 }
 
 function RecipientInboxView({ session, security, busy, onSession, onAcceptRequest, onDeclineRequest }) {
   const accountKey = `${session?.user?.id || ""}:${session?.access_token || ""}`;
-  return <div className="lock-screen"><div className="neutral-page recipient-inbox-page"><div className="recipient-inbox-header"><div className="brand" aria-label="Zenom"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></div><AuthPanel session={session} loading={false} onSession={onSession} onNotice={() => undefined} /></div><IncomingTrustedRequestsPanel requests={security?.incomingRequests || []} busy={busy} onAccept={onAcceptRequest} onDecline={onDeclineRequest} /><NotificationUnreadSync canOperate accountKey={accountKey} onUnreadCountChange={() => undefined} /><InboxView canOperate accountKey={accountKey} /><p className="microcopy">This recipient view contains only event-specific Trusted Circle notifications. It does not grant access to the owner's workspace.</p></div></div>;
+  return <div className="lock-screen"><div className="neutral-page recipient-inbox-page"><div className="recipient-inbox-header"><div className="brand" aria-label="CaseSaathi"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></div><AuthPanel session={session} loading={false} onSession={onSession} onNotice={() => undefined} /></div><IncomingTrustedRequestsPanel requests={security?.incomingRequests || []} busy={busy} onAccept={onAcceptRequest} onDecline={onDeclineRequest} /><NotificationUnreadSync canOperate accountKey={accountKey} onUnreadCountChange={() => undefined} /><InboxView canOperate accountKey={accountKey} /><p className="microcopy">This recipient view contains only event-specific Trusted Circle notifications. It does not grant access to the owner's workspace.</p></div></div>;
 }
 
 function CaseContextBar({ cases, selectedCaseId, onSelectCase, selectedCase, onNavigate }) {
@@ -406,7 +410,7 @@ function DashboardView({ canOperate, workspace, selectedCase, selectedCaseId, on
         </div>
         <div className="heading-actions"><button className="button secondary" type="button" onClick={() => setShowCreateCase(true)}><Icon name="plus" size={16} />New case</button><button className="button" type="button" onClick={() => onNavigate("evidence")}><Icon name="upload" size={16} />Add evidence</button></div>
       </section>
-      <section className="panel welcome-panel"><div className="welcome-copy"><p className="eyebrow">A PLACE TO BEGIN</p><h2>{selectedCase ? "Your records, brought into focus." : "Nothing to organize just yet."}</h2><p>{selectedCase ? "Collect what happened, keep original records together, and decide what—if anything—you want to do next. You remain in control of every step." : "You can begin with one case label, keep an original record, or explore how Zenom works. There is no need to fill every section now."}</p><button className="button" type="button" onClick={() => selectedCase ? onNavigate("evidence") : setShowCreateCase(true)}>{selectedCase ? "Continue your case" : "Create your first case"}<Icon name="arrow" size={16} /></button></div><div className="welcome-art" aria-hidden="true"><div className="orbit" /><div className="orbit-dot" /><div className="orbit-leaf" /></div></section>
+      <section className="panel welcome-panel"><div className="welcome-copy"><p className="eyebrow">A PLACE TO BEGIN</p><h2>{selectedCase ? "Your records, brought into focus." : "Nothing to organize just yet."}</h2><p>{selectedCase ? "Collect what happened, keep original records together, and decide what—if anything—you want to do next. You remain in control of every step." : "You can begin with one case label, keep an original record, or explore how CaseSaathi works. There is no need to fill every section now."}</p><button className="button" type="button" onClick={() => selectedCase ? onNavigate("evidence") : setShowCreateCase(true)}>{selectedCase ? "Continue your case" : "Create your first case"}<Icon name="arrow" size={16} /></button></div><div className="welcome-art" aria-hidden="true"><div className="orbit" /><div className="orbit-dot" /><div className="orbit-leaf" /></div></section>
       <div className="stat-strip"><div className="stat-item"><div className="stat-icon"><Icon name="file" size={18} /></div><div><div className="stat-number">{String(workspace.cases.length).padStart(2, "0")}</div><div className="stat-label">Private case records</div></div></div><div className="stat-item"><div className="stat-icon"><Icon name="folder" size={18} /></div><div><div className="stat-number">{String(workspace.evidence.filter((item) => item.storage_status !== "deleted").length).padStart(2, "0")}</div><div className="stat-label">Evidence items</div></div></div><div className="stat-item"><div className="stat-icon"><Icon name="clock" size={18} /></div><div><div className="stat-number">{String(workspace.timeline.length).padStart(2, "0")}</div><div className="stat-label">Timeline entries</div></div></div></div>
       <div className="grid two"><section className="panel pad"><div className="panel-header"><div><h2>Recent cases</h2><div className="panel-subtitle">Neutral labels keep sensitive details out of view.</div></div><button className="text-link" type="button" onClick={() => setShowCreateCase(true)}>Create case <Icon name="arrow" size={12} /></button></div>{!recentCases.length ? <EmptyState>No cases yet. Create a private case when you are ready.</EmptyState> : <div className="case-list">{recentCases.map((item) => <div className="case-row" key={item.id}><div className="case-main"><div className="case-glyph"><Icon name="file" size={18} /></div><div><div className="case-name sensitive">{item.title}</div><div className="case-meta">{item.case_code || item.id.slice(0, 8)} · {workspace.incidents.filter((incident) => incident.case_id === item.id).length} incidents · {workspace.evidence.filter((evidence) => evidence.case_id === item.id && evidence.storage_status !== "deleted").length} items</div></div></div><div className="case-status"><span className="status green">{item.id === selectedCase?.id ? "In progress" : "Review"}</span><button className="icon-button" type="button" title="Open case" aria-label={`Open ${item.title}`} onClick={() => onSelectCase(item.id)}><Icon name="arrow" size={14} /></button></div></div>)}</div>}</section>
         <section className="panel pad"><div className="panel-header"><div><h2>Recent activity</h2><div className="panel-subtitle">A simple history of recent changes.</div></div><button className="text-link" type="button" onClick={() => onNavigate("timeline")}>View timeline</button></div>{!recentActivity.length ? <EmptyState>Activity will appear here after you add an incident, event, or original.</EmptyState> : <div className="activity-list">{recentActivity.slice(0, 3).map((item) => <div className="activity-item" key={item.id}><div className="activity-rail"><span className="activity-dot" /></div><div><div className="activity-title">{item.label}</div><div className="activity-meta">{formatDate(item.at, "Recently")} · {item.detail}</div></div></div>)}</div>}</section></div>
@@ -605,81 +609,8 @@ function SafePathView({ onNavigate, canOperate }) {
   }));
   return (
     <>
-      <section className="page-heading"><div><p className="eyebrow">04 / INFORMATION &amp; OPTIONS</p><h1>Zenom SafePath</h1><p className="lede">A focused place to explore general information and possible next steps, with uncertainty made visible and sources kept close to the answer.</p></div></section>
-       <div className="safepath-layout"><div><section className="panel question-panel"><div className="panel-header"><div><h2>What would you like to understand?</h2><div className="panel-subtitle">Ask about Indian cybercrime, harassment, stalking, reporting, privacy, or preserving digital evidence.</div></div><div className="stat-icon"><Icon name="shield" size={18} /></div></div><form onSubmit={submit}><div className="field"><label htmlFor="safeQuestion">Your question or situation</label><textarea id="safeQuestion" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!canOperate || busy} placeholder="For example: What details should I keep when documenting repeated unwanted messages?" /><span className="hint">Avoid entering passwords, account access codes, or unnecessary personal identifiers. Do not treat this as a legal determination.</span></div><div className="grid two safe-form-grid"><div className="field"><label htmlFor="jurisdiction">Jurisdiction (if relevant)</label><select id="jurisdiction" value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} disabled={!canOperate || busy}><option>India</option><option>Not sure yet</option><option>Other / outside India</option></select></div><div className="field"><label htmlFor="topic">Topic</label><select id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} disabled={!canOperate || busy}><option>Preserving records</option><option>Online harassment</option><option>Reporting options</option><option>Privacy and account security</option></select></div></div><button className="button" disabled={!canOperate || busy || !question.trim()} type="submit">{busy ? "Researching verified sources…" : "Explore guidance"} <Icon name="arrow" size={15} /></button></form><div className="topic-links"><button type="button" className="topic-link" onClick={() => setQuestion("How can I preserve original messages and screenshots?")} disabled={!canOperate || busy}>Preserving messages</button><button type="button" className="topic-link" onClick={() => setQuestion("What should I write in an incident log when some dates are uncertain?")} disabled={!canOperate || busy}>Incident logs</button><button type="button" className="topic-link" onClick={() => setQuestion("What privacy checks should I review after unwanted online contact?")} disabled={!canOperate || busy}>Privacy checks</button></div>{!canOperate ? <div className="notice info" style={{ marginTop: 15 }}><Icon name="info" size={15} /><span>Sign in to use the protected Legal Navigator. The shared knowledge base never receives private case evidence through this question form.</span></div> : null}</section>{result ? <section className="panel answer-panel"><div className="answer-eyebrow">{result.answer?.status === "grounded" ? "Grounded general information" : result.answer?.status === "blocked" ? "Urgent safety handoff" : result.answer?.status === "general_safety_guidance" ? "General safety guidance" : "Unable to verify"}</div><h2>{result.answer?.status === "grounded" ? "Answer from the indexed and researched sources" : result.answer?.status === "blocked" ? "Your immediate safety comes first" : result.answer?.status === "general_safety_guidance" ? "Practical steps you can take now" : "No reliable answer was generated"}</h2>{result.safety_notice ? <div className="notice urgent"><Icon name="alert" size={15} /><span>{result.safety_notice}</span></div> : null}{result.answer?.text ?<div className="answer-copy"><p>{result.answer.text}</p></div> : <div className="answer-copy"><p>{result.warnings?.join(" ") || "The available sources do not support a grounded answer."}</p></div>}{result.answer?.status === "general_safety_guidance" && result.warnings?.length ? <p className="answer-verification-note">{result.warnings.join(" ")}</p> : null}{result.answer?.claims?.length ? <details className="sources-details"><summary>More guidance and sources</summary><div className="navigator-claims">{result.answer.claims.map((claim, index) =><div className="navigator-claim" key={`${claim.text}-${index}`}><p>{claim.text}</p><div className="claim-citations">{(claim.citation_chunk_ids || []).map((chunkId) => { const citation = citationMap.get(chunkId); return citation ? <a href={citation.source_url} target="_blank" rel="noreferrer" key={chunkId}>[{citation.citation_id}] {citation.title}{citation.section ? ` · ${citation.section}` : ""}{citation.page ? ` · p. ${citation.page}` : ""}</a> : null; })}</div></div>)}</div></details> : null}<div className="notice warning"><Icon name="alert" size={15} /><span>SafePath provides general information, not legal advice or a conclusion about an individual case. Retrieved passages and citations are shown so you can verify the source.</span></div></section> : <section className="panel answer-panel"><div className="answer-eyebrow">Sources first</div><h2>Ask a question when you are ready.</h2><div className="answer-copy"><p>Zenom researches current official web pages when configured, combines them with the approved corpus, and withholds claims it cannot trace to supporting passages.</p></div></section>}</div><aside className="safepath-aside"><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="shield" size={18} /></div><h3>You stay in control</h3><p>SafePath should offer options, not push you into a report, confrontation, or a decision you are not ready to make.</p></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="file" size={18} /></div><h3>Sources first</h3><p>Legal information needs current, official references. Each answer keeps the source title, section, page where available, and link close to the claim.</p><button className="safety-link" type="button" onClick={() => onNavigate("evidence")}>Keep organizing records <Icon name="arrow" size={14} /></button></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="alert" size={18} /></div><h3>Need urgent help?</h3><p>If you are in immediate danger, use local emergency services. In India, the official emergency response number is 112.</p><a className="safety-link" href="https://112.gov.in/" target="_blank" rel="noreferrer">Open 112.gov.in <Icon name="external" size={14} /></a></section></aside></div><p className="panel-subtitle safepath-disclaimer">SafePath provides general information, not legal advice. Availability of support channels may vary by location and circumstances.</p>
-    </>
-  );
-}
-
-function ComplaintBuilderView({ workspace, selectedCaseId, selectedCase, onSelectCase, onNavigate }) {
-  const [statement, setStatement] = useState("");
-  const [userStatement, setUserStatement] = useState("");
-  const [statementCaseId, setStatementCaseId] = useState(null);
-  const [documentTitle, setDocumentTitle] = useState("Incident record and supporting information");
-  const [authorName, setAuthorName] = useState("");
-  const [recipient, setRecipient] = useState("");
-  const [incidentDates, setIncidentDates] = useState("");
-  const [selectedEvidenceIds, setSelectedEvidenceIds] = useState([]);
-  const incidents = workspace.incidents.filter((item) => item.case_id === selectedCaseId);
-  const events = workspace.timeline.filter((item) => item.case_id === selectedCaseId);
-  const evidence = workspace.evidence.filter((item) => item.case_id === selectedCaseId && item.storage_status !== "deleted");
-  const generatedDraft = useMemo(() => {
-    if (!selectedCase) return "Select or create a case to begin a user-reviewed draft.";
-    const lines = [`CASE: ${selectedCase.title}`, "", selectedCase.description ? `CONTEXT\n${selectedCase.description}` : "CONTEXT\nNot provided", "", "INCIDENTS"];
-    if (incidents.length) incidents.forEach((incident) => lines.push(`- ${formatDate(incident.occurred_at, "Date not confirmed")}: ${incident.title}\n  ${incident.description}`));
-    else lines.push("- No incident records added yet.");
-    lines.push("", "TIMELINE");
-    if (events.length) events.forEach((item) => lines.push(`- ${formatDate(item.happened_at, "Date uncertain")}: ${item.label} [${item.certainty}]`));
-    else lines.push("- No timeline events added yet.");
-    lines.push("", "EVIDENCE INDEX");
-    if (evidence.length) evidence.forEach((item) => lines.push(`- ${item.original_filename} — imported ${formatDate(item.imported_at || item.created_at)} — ${statusCopy(item.storage_status).label}`));
-    else lines.push("- No active evidence records added yet.");
-    return lines.join("\n");
-  }, [selectedCase, incidents, events, evidence]);
-
-  useEffect(() => {
-    if (statementCaseId !== selectedCaseId) {
-      setStatement(generatedDraft);
-      const savedStatement = typeof window !== "undefined" && selectedCaseId
-        ? window.localStorage.getItem(`zenom:complaint:${selectedCaseId}`) || ""
-        : "";
-      setUserStatement(savedStatement);
-      setStatementCaseId(selectedCaseId);
-      setSelectedEvidenceIds(evidence.map((item) => item.evidence_id));
-    }
-  }, [selectedCaseId, generatedDraft, statementCaseId, evidence]);
-
-  const flags = [
-    !selectedCase && "No case selected",
-    selectedCase && !incidents.length && "No incident records",
-    ...incidents.filter((item) => !item.occurred_at).map((item) => `Incident date not confirmed: ${item.title}`),
-    ...events.filter((item) => !item.happened_at || item.certainty === "uncertain").map((item) => `Timeline uncertainty: ${item.label}`),
-    ...evidence.filter((item) => !item.incident_id).map((item) => `Evidence not associated with an incident: ${item.original_filename}`),
-  ].filter(Boolean);
-
-  function composeDraft() {
-    return `${documentTitle}\n\nCASE\n${selectedCase?.title || "No case selected"}\n\n${statement}\n\nUSER STATEMENT\n${userStatement.trim() || "[Add your statement before sharing.]"}`;
-  }
-
-  function exportDraft() {
-    const blob = new Blob([composeDraft()], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${(selectedCase?.title || "zenom-draft").replace(/[^a-z0-9_-]+/gi, "-").toLowerCase()}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return (
-    <>
-      <section className="page-heading"><div><p className="eyebrow">05 / DOCUMENT PREPARATION</p><h1>Complaint Builder</h1><p className="lede">Bring reviewed records into an editable draft. Check every detail, remove anything you do not want to share, and approve the document yourself.</p></div><div className="heading-actions"><button className="button secondary" type="button" onClick={() => { setStatement(generatedDraft); setUserStatement(""); setDocumentTitle("Incident record and supporting information"); }}>Reset draft</button><button className="button" type="button" onClick={exportDraft}><Icon name="external" size={15} />Export draft</button></div></section>
-      <CaseContextBar cases={workspace.cases} selectedCaseId={selectedCaseId} onSelectCase={onSelectCase} selectedCase={selectedCase} onNavigate={onNavigate} />
-      {!selectedCase ? <Panel eyebrow="NO CASE" title="Select a case"><EmptyState>Create a case on Dashboard before drafting a statement.</EmptyState></Panel> : <>
-        <div className="notice info"><Icon name="info" size={15} /><span>This document-preparation surface uses only records already stored for your account. It does not decide allegations, add facts, or submit anything to an authority.</span></div>
-        <div className="complaint-layout"><section className="panel editor-panel"><div className="editor-section"><div className="editor-section-header"><h2><span className="step-number">01</span>Document details</h2></div><Field label="Document heading"><input value={documentTitle} maxLength="140" onChange={(event) => setDocumentTitle(event.target.value)} /></Field><div className="grid two"><Field label="Prepared by (optional)"><input value={authorName} onChange={(event) => setAuthorName(event.target.value)} placeholder="Your name or a neutral label" /></Field><Field label="Prepared for"><input value={recipient} onChange={(event) => setRecipient(event.target.value)} placeholder="Authority / support service / personal record" /></Field></div></div><div className="editor-section"><div className="editor-section-header"><h2><span className="step-number">02</span>Incident summary</h2><span className="status neutral">Editable</span></div><Field label="Record chronology" hint="Generated from current case records; you can edit wording without changing the underlying records."><textarea className="statement-editor" value={statement} onChange={(event) => setStatement(event.target.value)} rows="8" /></Field><Field label="Your statement" hint="Use your own words. Distinguish what you saw, what you were told, and what you are unsure about."><textarea rows="5" value={userStatement} onChange={(event) => { setUserStatement(event.target.value); if (selectedCaseId && typeof window !== "undefined") window.localStorage.setItem(`zenom:complaint:${selectedCaseId}`, event.target.value); }} placeholder="Write your statement here…" /></Field><Field label="Date range (optional)"><input value={incidentDates} onChange={(event) => setIncidentDates(event.target.value)} placeholder="e.g. 7–12 October 2026" /></Field></div><div className="editor-section"><div className="editor-section-header"><h2><span className="step-number">03</span>Supporting records</h2><span className="status neutral">{selectedEvidenceIds.length} selected</span></div><p className="panel-subtitle">Select only records you have reviewed and intend to include.</p>{evidence.length ? evidence.map((item) => <label className="evidence-choice" key={item.evidence_id}><input type="checkbox" checked={selectedEvidenceIds.includes(item.evidence_id)} onChange={(event) => setSelectedEvidenceIds((current) => event.target.checked ? [...new Set([...current, item.evidence_id])] : current.filter((id) => id !== item.evidence_id))} /><span><strong className="sensitive">{item.original_filename}</strong><small>{formatBytes(item.size_bytes)} · {formatDate(item.imported_at || item.created_at)} · {statusCopy(item.storage_status).label}</small></span></label>) : <p className="panel-subtitle">No evidence is associated with this case yet. Add records in the Evidence Vault.</p>}</div><div className="editor-section"><div className="editor-section-header"><h2><span className="step-number">04</span>Review before sharing</h2></div><div className="notice warning"><Icon name="alert" size={15} /><span>Confirm the dates, names, attachments, and every statement. Unknown details are better left marked uncertain than guessed.</span></div><div className="action-row"><button className="button quiet" type="button" onClick={() => { setStatement(generatedDraft); setStatementCaseId(selectedCaseId); }}>Regenerate chronology</button><button className="button" type="button" onClick={exportDraft}><Icon name="external" size={15} />Export draft</button></div></div></section><section className="panel preview-panel"><div className="preview-toolbar"><strong>Document preview</strong><span className="status neutral">Draft · not submitted</span><button className="icon-button" type="button" title="Refresh preview" aria-label="Refresh preview" onClick={() => setStatement((current) => current)}><Icon name="check" size={15} /></button></div><div className="preview-paper"><div className="doc-kicker">Zenom · Draft document</div><h2>{documentTitle}</h2><div className="doc-meta"><div><span>Prepared by</span><strong>{authorName || "Not provided"}</strong></div><div><span>Prepared for</span><strong>{recipient || "For review"}</strong></div><div><span>Case reference</span><strong>{selectedCase.id.slice(0, 8)}</strong></div><div><span>Date range provided</span><strong>{incidentDates || "Not specified"}</strong></div></div><div className="doc-section"><h3>1. Context</h3><p>This draft summarizes records associated with “{selectedCase.title}”. It is based on the information selected for review and should be checked by the person preparing it.</p></div><div className="doc-section"><h3>2. Statement</h3><p>{userStatement || "No user statement has been added yet."}</p></div><div className="doc-section"><h3>3. Timeline summary</h3><p>{events.length} timeline entries are currently associated with this case. Verify all reported dates and source details against the originals before relying on this count.</p>{events.length ? <ul>{events.slice(0, 4).map((event) => <li key={event.id}>{formatDate(event.happened_at, "Date uncertain")} — {event.label} ({event.certainty})</li>)}</ul> : null}</div><div className="doc-section"><h3>4. Evidence index</h3>{selectedEvidenceIds.length ? <ul>{evidence.filter((item) => selectedEvidenceIds.includes(item.evidence_id)).map((item) => <li key={item.evidence_id}><span className="sensitive">{item.original_filename}</span> — {formatBytes(item.size_bytes)}, imported {formatDate(item.imported_at || item.created_at)}.</li>)}</ul> : <div className="doc-placeholder">No supporting records selected.</div>}</div><div className="doc-section"><h3>5. Items requiring review</h3><ul><li>Confirm exact dates and chronology where known.</li><li>Review the source and context of every supporting record.</li><li>Remove or amend any detail that is incomplete or inaccurate.</li><li>Confirm recipient requirements before sharing.</li></ul></div></div></section></div>
-        <div className="notice warning"><Icon name="alert" size={15} /><span>Review every date, certainty label, association, and allegation yourself. Zenom does not provide legal advice or submit this draft.</span></div>
-      </>}
+      <section className="page-heading"><div><p className="eyebrow">04 / INFORMATION &amp; OPTIONS</p><h1>CaseSaathi SafePath</h1><p className="lede">A focused place to explore general information and possible next steps, with uncertainty made visible and sources kept close to the answer.</p></div></section>
+       <div className="safepath-layout"><div><section className="panel question-panel"><div className="panel-header"><div><h2>What would you like to understand?</h2><div className="panel-subtitle">Ask about Indian cybercrime, harassment, stalking, reporting, privacy, or preserving digital evidence.</div></div><div className="stat-icon"><Icon name="shield" size={18} /></div></div><form onSubmit={submit}><div className="field"><label htmlFor="safeQuestion">Your question or situation</label><textarea id="safeQuestion" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!canOperate || busy} placeholder="For example: What details should I keep when documenting repeated unwanted messages?" /><span className="hint">Avoid entering passwords, account access codes, or unnecessary personal identifiers. Do not treat this as a legal determination.</span></div><div className="grid two safe-form-grid"><div className="field"><label htmlFor="jurisdiction">Jurisdiction (if relevant)</label><select id="jurisdiction" value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} disabled={!canOperate || busy}><option>India</option><option>Not sure yet</option><option>Other / outside India</option></select></div><div className="field"><label htmlFor="topic">Topic</label><select id="topic" value={topic} onChange={(event) => setTopic(event.target.value)} disabled={!canOperate || busy}><option>Preserving records</option><option>Online harassment</option><option>Reporting options</option><option>Privacy and account security</option></select></div></div><button className="button" disabled={!canOperate || busy || !question.trim()} type="submit">{busy ? "Researching verified sources…" : "Explore guidance"} <Icon name="arrow" size={15} /></button></form><div className="topic-links"><button type="button" className="topic-link" onClick={() => setQuestion("How can I preserve original messages and screenshots?")} disabled={!canOperate || busy}>Preserving messages</button><button type="button" className="topic-link" onClick={() => setQuestion("What should I write in an incident log when some dates are uncertain?")} disabled={!canOperate || busy}>Incident logs</button><button type="button" className="topic-link" onClick={() => setQuestion("What privacy checks should I review after unwanted online contact?")} disabled={!canOperate || busy}>Privacy checks</button></div>{!canOperate ? <div className="notice info" style={{ marginTop: 15 }}><Icon name="info" size={15} /><span>Sign in to use the protected Legal Navigator. The shared knowledge base never receives private case evidence through this question form.</span></div> : null}</section>{result ? <section className="panel answer-panel"><div className="answer-eyebrow">{result.answer?.status === "grounded" ? "Grounded general information" : result.answer?.status === "blocked" ? "Urgent safety handoff" : result.answer?.status === "general_safety_guidance" ? "General safety guidance" : "Unable to verify"}</div><h2>{result.answer?.status === "grounded" ? "Answer from the indexed and researched sources" : result.answer?.status === "blocked" ? "Your immediate safety comes first" : result.answer?.status === "general_safety_guidance" ? "Practical steps you can take now" : "No reliable answer was generated"}</h2>{result.safety_notice ? <div className="notice urgent"><Icon name="alert" size={15} /><span>{result.safety_notice}</span></div> : null}{result.answer?.text ?<div className="answer-copy"><p>{result.answer.text}</p></div> : <div className="answer-copy"><p>{result.warnings?.join(" ") || "The available sources do not support a grounded answer."}</p></div>}{result.answer?.status === "general_safety_guidance" && result.warnings?.length ? <p className="answer-verification-note">{result.warnings.join(" ")}</p> : null}{result.answer?.claims?.length ? <details className="sources-details"><summary>More guidance and sources</summary><div className="navigator-claims">{result.answer.claims.map((claim, index) =><div className="navigator-claim" key={`${claim.text}-${index}`}><p>{claim.text}</p><div className="claim-citations">{(claim.citation_chunk_ids || []).map((chunkId) => { const citation = citationMap.get(chunkId); return citation ? <a href={citation.source_url} target="_blank" rel="noreferrer" key={chunkId}>[{citation.citation_id}] {citation.title}{citation.section ? ` · ${citation.section}` : ""}{citation.page ? ` · p. ${citation.page}` : ""}</a> : null; })}</div></div>)}</div></details> : null}<div className="notice warning"><Icon name="alert" size={15} /><span>SafePath provides general information, not legal advice or a conclusion about an individual case. Retrieved passages and citations are shown so you can verify the source.</span></div></section> : <section className="panel answer-panel"><div className="answer-eyebrow">Sources first</div><h2>Ask a question when you are ready.</h2><div className="answer-copy"><p>CaseSaathi researches current official web pages when configured, combines them with the approved corpus, and withholds claims it cannot trace to supporting passages.</p></div></section>}</div><aside className="safepath-aside"><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="shield" size={18} /></div><h3>You stay in control</h3><p>SafePath should offer options, not push you into a report, confrontation, or a decision you are not ready to make.</p></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="file" size={18} /></div><h3>Sources first</h3><p>Legal information needs current, official references. Each answer keeps the source title, section, page where available, and link close to the claim.</p><button className="safety-link" type="button" onClick={() => onNavigate("evidence")}>Keep organizing records <Icon name="arrow" size={14} /></button></section><section className="panel aside-block"><div className="stat-icon" style={{ marginBottom: 12 }}><Icon name="alert" size={18} /></div><h3>Need urgent help?</h3><p>If you are in immediate danger, use local emergency services. In India, the official emergency response number is 112.</p><a className="safety-link" href="https://112.gov.in/" target="_blank" rel="noreferrer">Open 112.gov.in <Icon name="external" size={14} /></a></section></aside></div><p className="panel-subtitle safepath-disclaimer">SafePath provides general information, not legal advice. Availability of support channels may vary by location and circumstances.</p>
     </>
   );
 }
@@ -726,13 +657,13 @@ function PrivacyCommitments({ session, onDeleteAccount, busy }) {
         <div className="panel-header">
           <div>
             <h2>Privacy commitments</h2>
-            <div className="panel-subtitle">How Zenom handles information in this application.</div>
+            <div className="panel-subtitle">How CaseSaathi handles information in this application.</div>
           </div>
           <div className="stat-icon"><Icon name="lock" size={18} /></div>
         </div>
         <div className="privacy-policy-list">
-          <div><strong>No sale of personal data</strong><p>Zenom does not sell users' personal data.</p></div>
-          <div><strong>No training use of case records</strong><p>Zenom's application flow does not use your case records or uploaded evidence to train AI models. SafePath questions are sent to the configured inference provider to answer the request and remain subject to that provider's current policies.</p></div>
+          <div><strong>No sale of personal data</strong><p>CaseSaathi does not sell users' personal data.</p></div>
+          <div><strong>No training use of case records</strong><p>CaseSaathi's application flow does not use your case records or uploaded evidence to train AI models. SafePath questions are sent to the configured inference provider to answer the request and remain subject to that provider's current policies.</p></div>
           <div><strong>Purpose-limited processing</strong><p>Information is used only for the disclosed purposes needed to provide, secure, and operate the service, not for unrelated purposes.</p></div>
         </div>
       </section>
@@ -740,11 +671,11 @@ function PrivacyCommitments({ session, onDeleteAccount, busy }) {
         <div className="panel-header">
           <div>
             <h2>Delete your account</h2>
-            <div className="panel-subtitle">Remove your authenticated account and associated Zenom records.</div>
+            <div className="panel-subtitle">Remove your authenticated account and associated CaseSaathi records.</div>
           </div>
           <div className="stat-icon"><Icon name="alert" size={18} /></div>
         </div>
-        <p className="panel-subtitle">Deletion removes your cases, incidents, timeline entries, evidence metadata, derived artifacts, and provider objects that Zenom can verify. Shared administrator storage authorization is not revoked automatically and may be retained for other users.</p>
+        <p className="panel-subtitle">Deletion removes your cases, incidents, timeline entries, evidence metadata, derived artifacts, and provider objects that CaseSaathi can verify. Shared administrator storage authorization is not revoked automatically and may be retained for other users.</p>
         <button className="button danger" type="button" disabled={!session || busy} onClick={onDeleteAccount}>{busy ? "Deleting…" : "Delete account"}</button>
       </section>
     </section>
@@ -757,7 +688,7 @@ function StorageAdminView({ storageStatus, storageState, onRefresh, onConnect, o
   if (storageState.status === "error") return <><section className="view-heading"><span className="kicker">SETTINGS / STORAGE</span><h1>Storage Administration</h1><p>Administration status could not be checked.</p></section><Panel eyebrow="ACCESS CHECK" title="Status unavailable"><div className="error-state" role="alert"><p>{storageState.error}</p><button className="button quiet" type="button" onClick={onRefresh}>Try again</button></div></Panel></>;
    if (!allowed) return <><section className="view-heading"><span className="kicker">SETTINGS / STORAGE</span><h1>Storage Administration</h1><p>This separate surface is limited to accounts granted the backend storage administration capability.</p></section><Panel eyebrow="FORBIDDEN / UNAVAILABLE" title="No administration capability"><div className="forbidden-state" role="status"><strong>Not granted by backend</strong><span>No privileged storage controls are rendered for this account.</span></div></Panel></>;
   const providers = storageStatus.providers || [];
-  return <><section className="page-heading"><div><p className="eyebrow">ADMINISTRATOR AREA</p><h1>Storage administration</h1><p className="lede">A separate administrative view for connection health and authorization state. Controls are guarded by the backend capability check.</p></div></section><div className="notice warning"><Icon name="shield" size={15} /><span><strong>Admin-only surface.</strong> Provider authorization and role checks are enforced by the server; hiding this view in navigation is not access control.</span></div><div className="admin-header"><div className="stat-icon"><Icon name="shield" size={18} /></div><div><h2>Storage control plane</h2><p>Secrets and credentials are never displayed in the browser.</p></div><span className="status green" style={{ marginLeft: "auto" }}>Backend authorized</span></div><section className="panel pad"><div className="panel-header"><div><h2>Storage connections</h2><div className="panel-subtitle">Connection state shown here is returned by the authenticated backend.</div></div><button className="button secondary" type="button" onClick={onRefresh}>Refresh status</button></div>{providers.filter((provider) => provider.id !== "supabase_storage").map((provider) => <div className="admin-row" key={provider.id}><div className="admin-provider"><div className="provider-mark">G+</div><div><strong>{provider.id === "google_drive_pro" ? "Zenom Pro · Google Drive" : "Zenom Plus · Google Drive"}</strong><small>{provider.reason || "Optional connected storage for policy-approved uploads."}</small><small>Account: {provider.accountId || "not available"}</small></div></div><div className="admin-row-actions"><span className={`status ${capabilityTone(provider.status) === "ready" ? "green" : capabilityTone(provider.status) === "error" ? "red" : "amber"}`}>{capabilityStatusCopy(provider.status)}</span><button className="button secondary small" disabled={busy} type="button" onClick={() => onConnect(provider.id)}>{provider.status === "ready" ? "Reconnect" : "Connect"}</button><button className="button danger small" disabled={busy || provider.status !== "ready"} type="button" onClick={() => onDisconnect(provider.id)}>Disconnect</button></div></div>)}<div className="admin-help"><strong>Production requirements</strong><br />Verify provider connection state on the server, protect administrative routes with role-based access control, store OAuth credentials in a secrets manager, and audit connect/disconnect actions.</div></section></>;
+  return <><section className="page-heading"><div><p className="eyebrow">ADMINISTRATOR AREA</p><h1>Storage administration</h1><p className="lede">A separate administrative view for connection health and authorization state. Controls are guarded by the backend capability check.</p></div></section><div className="notice warning"><Icon name="shield" size={15} /><span><strong>Admin-only surface.</strong> Provider authorization and role checks are enforced by the server; hiding this view in navigation is not access control.</span></div><div className="admin-header"><div className="stat-icon"><Icon name="shield" size={18} /></div><div><h2>Storage control plane</h2><p>Secrets and credentials are never displayed in the browser.</p></div><span className="status green" style={{ marginLeft: "auto" }}>Backend authorized</span></div><section className="panel pad"><div className="panel-header"><div><h2>Storage connections</h2><div className="panel-subtitle">Connection state shown here is returned by the authenticated backend.</div></div><button className="button secondary" type="button" onClick={onRefresh}>Refresh status</button></div>{providers.filter((provider) => provider.id !== "supabase_storage").map((provider) => <div className="admin-row" key={provider.id}><div className="admin-provider"><div className="provider-mark">G+</div><div><strong>{provider.id === "google_drive_pro" ? "CaseSaathi Pro · Google Drive" : "CaseSaathi Plus · Google Drive"}</strong><small>{provider.reason || "Optional connected storage for policy-approved uploads."}</small><small>Account: {provider.accountId || "not available"}</small></div></div><div className="admin-row-actions"><span className={`status ${capabilityTone(provider.status) === "ready" ? "green" : capabilityTone(provider.status) === "error" ? "red" : "amber"}`}>{capabilityStatusCopy(provider.status)}</span><button className="button secondary small" disabled={busy} type="button" onClick={() => onConnect(provider.id)}>{provider.status === "ready" ? "Reconnect" : "Connect"}</button><button className="button danger small" disabled={busy || provider.status !== "ready"} type="button" onClick={() => onDisconnect(provider.id)}>Disconnect</button></div></div>)}<div className="admin-help"><strong>Production requirements</strong><br />Verify provider connection state on the server, protect administrative routes with role-based access control, store OAuth credentials in a secrets manager, and audit connect/disconnect actions.</div></section></>;
 }
 
 export default function App() {
@@ -806,7 +737,10 @@ export default function App() {
     // validation error into Inbox or another unrelated page.
     setNotice(null);
     setActiveView(view);
-    if (typeof window !== "undefined" && window.location.hash !== `#${view}`) window.history.replaceState(null, "", `#${view}`);
+    if (typeof window !== "undefined") {
+      if (window.location.hash !== `#${view}`) window.history.replaceState(null, "", `#${view}`);
+      window.scrollTo(0, 0);
+    }
   }
 
   function handleSession(nextSession) {
@@ -859,7 +793,15 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const onHashChange = () => { setNotice(null); setActiveView(getInitialView()); };
+    const onHashChange = (event) => {
+      const previousFragment = new URLSearchParams(new URL(event.oldURL).hash.slice(1));
+      // Supabase clears the magic-link fragment after consuming it. Stay in the workspace.
+      if (!window.location.hash && previousFragment.has("access_token")) {
+        window.history.replaceState(window.history.state, "", "#dashboard");
+      }
+      setNotice(null);
+      setActiveView(getInitialView());
+    };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
@@ -1357,7 +1299,7 @@ export default function App() {
   }
 
   async function handleDeleteAccount() {
-    if (!session || !window.confirm("Delete your Zenom account and its associated case records? This cannot be undone.")) return;
+    if (!session || !window.confirm("Delete your CaseSaathi account and its associated case records? This cannot be undone.")) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -1377,6 +1319,8 @@ export default function App() {
   const invitationToken = getInvitationToken();
 
   if (invitationToken) return <TrustedInvitationAcceptView />;
+
+  if (activeView === "landing") return <LandingPage onNavigate={navigate} />;
 
   if (session && securityState.status !== "ready") {
     return securityState.status === "error"
@@ -1401,7 +1345,7 @@ export default function App() {
   }
 
   if (quickExit) {
-    return <div className="quick-exit-screen"><div className="neutral-page"><button className="brand" type="button" onClick={() => setQuickExit(false)}><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">zenom</span></button><h1>Workspace paused.</h1><p className="lede">This screen is a neutral pause from the Zenom workspace. It does not clear browser history, downloads, or cached content.</p><div className="neutral-note"><h2>Return when you are ready</h2><p>Your authenticated case records remain unchanged. Use the button below to return to the current workspace.</p><button className="button" type="button" onClick={() => setQuickExit(false)}>Return to Zenom</button></div><p className="prototype-warning">Quick exit is a visual workspace control. It is not an operating-system privacy or emergency feature.</p></div></div>;
+    return <div className="quick-exit-screen"><div className="neutral-page"><button className="brand" type="button" onClick={() => setQuickExit(false)}><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span><span className="brand-name">CaseSaathi</span></button><h1>Workspace paused.</h1><p className="lede">This screen is a neutral pause from the CaseSaathi workspace. It does not clear browser history, downloads, or cached content.</p><div className="neutral-note"><h2>Return when you are ready</h2><p>Your authenticated case records remain unchanged. Use the button below to return to the current workspace.</p><button className="button" type="button" onClick={() => setQuickExit(false)}>Return to CaseSaathi</button></div><p className="prototype-warning">Quick exit is a visual workspace control. It is not an operating-system privacy or emergency feature.</p></div></div>;
   }
 
   return (
@@ -1411,7 +1355,7 @@ export default function App() {
       <div className="main-area">
         <header className="topbar">
           <div className="breadcrumbs"><span className="breadcrumb-root">Workspace</span><span className="crumb-sep">/</span><span id="currentSection">{activeViewLabel}</span></div>
-          <div className="topbar-actions"><span className="prototype-label"><span /> AUTHENTICATED WORKSPACE</span><a className="button secondary download-app-button" href={APK_DOWNLOAD_URL || undefined} aria-disabled={!APK_DOWNLOAD_URL} title={APK_DOWNLOAD_URL ? "Download the Zenom Android app" : "Android APK hosting is not configured yet"} onClick={(event) => { if (!APK_DOWNLOAD_URL) event.preventDefault(); }}><Icon name="download" size={15} /><span>Download App</span></a><button className="quiet-button discreet-toggle" type="button" onClick={() => setDiscreetMode((value) => !value)}><Icon name="eye" size={15} /><span>{discreetMode ? "Discreet on" : "Discreet mode"}</span></button><button className="exit-button" type="button" onClick={() => setQuickExit(true)}><Icon name="external" size={15} /><span>Quick exit</span></button><AuthPanel session={session} loading={sessionLoading} onSession={handleSession} onNotice={setNotice} /></div>
+          <div className="topbar-actions"><span className="prototype-label"><span /> AUTHENTICATED WORKSPACE</span><a className="button secondary download-app-button" href={APK_DOWNLOAD_URL || undefined} aria-disabled={!APK_DOWNLOAD_URL} title={APK_DOWNLOAD_URL ? "Download the CaseSaathi Android app" : "Android APK hosting is not configured yet"} onClick={(event) => { if (!APK_DOWNLOAD_URL) event.preventDefault(); }}><Icon name="download" size={15} /><span>Download App</span></a><button className="quiet-button discreet-toggle" type="button" onClick={() => setDiscreetMode((value) => !value)}><Icon name="eye" size={15} /><span>{discreetMode ? "Discreet on" : "Discreet mode"}</span></button><button className="exit-button" type="button" onClick={() => setQuickExit(true)}><Icon name="external" size={15} /><span>Quick exit</span></button><AuthPanel session={session} loading={sessionLoading} onSession={handleSession} onNotice={setNotice} /></div>
         </header>
         <main className="page-content">
         <StatusNotice notice={notice} />
@@ -1422,12 +1366,19 @@ export default function App() {
          {activeView === "evidence" ? <EvidenceVaultView canOperate={canOperate} workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} onCreateIncident={handleCreateIncident} onCreateTimeline={handleCreateTimeline} onUpload={handleUpload} onDownload={handleDownload} onDelete={handleDelete} onReconcile={handleReconcile} busy={busy} /> : null}
          {activeView === "timeline" ? <TimelineView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
          {activeView === "safepath" ? <SafePathView onNavigate={navigate} canOperate={canOperate} /> : null}
-         {activeView === "complaint" ? <ComplaintBuilderView workspace={workspace} selectedCaseId={effectiveCaseId} selectedCase={selectedCase} onSelectCase={selectCase} onNavigate={navigate} /> : null}
+         {activeView === "complaint" ? (
+           <ComplaintBuilderView
+             workspace={workspace}
+             selectedCaseId={effectiveCaseId}
+             selectedCase={selectedCase}
+             caseContextBar={<CaseContextBar cases={workspace.cases} selectedCaseId={effectiveCaseId} onSelectCase={selectCase} selectedCase={selectedCase} onNavigate={navigate} />}
+           />
+         ) : null}
          {activeView === "trusted-circle" ? <TrustedCircleView security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onAcceptRequest={handleAcceptRequest} onDeclineRequest={handleDeclineRequest} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onSetDiscoveryPreferences={handleSetDiscoveryPreferences} onRefresh={refreshSecurity} /> : null}
            {activeView === "privacy" ? <><PrivacyView session={session} canOperate={canOperate} security={security} /><TrustedCircleView embedded security={security} busy={securityBusy} onInvite={handleInviteContact} onRevoke={handleRevokeContact} onAcceptRequest={handleAcceptRequest} onDeclineRequest={handleDeclineRequest} onSupport={handleSupportRequest} onSetLocationConsent={handleLocationConsent} onSetDiscoveryPreferences={handleSetDiscoveryPreferences} onRefresh={refreshSecurity} /><NotificationPreferencesPanel canOperate={canOperate} accountKey={session?.user?.id || ""} /><PrivacyCommitments session={session} onDeleteAccount={handleDeleteAccount} busy={busy} /></> : null}
         {activeView === "storage-admin" ? <StorageAdminView storageStatus={storageStatus} storageState={storageState} onRefresh={refreshStorageStatus} onConnect={handleConnect} onDisconnect={handleDisconnect} busy={busy} /> : null}
         </main>
-         <footer className="app-footer"><span>Zenom assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>
+         <footer className="app-footer"><span>CaseSaathi assists. The user decides.</span><span>Protected case operations require authenticated backend services.</span></footer>
        </div>
        {showEmergencyConfirm ? <EmergencyConfirmation busy={securityBusy} trustedContactCount={security?.trustedContactCount || 0} locationPreview={emergencyPreview} onCancel={cancelEmergencyConfirm} onConfirm={handleEmergencyConfirm} /> : null}
      </div>

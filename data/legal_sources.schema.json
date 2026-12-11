@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://casesaathi.local/schemas/legal_sources.schema.json",
+  "title": "CaseSaathi SafePath Legal Source Catalog",
+  "description": "Single source of truth for curated official legal sources, notifications, judicial precedents, and internal platform guidance.",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "key",
+      "title",
+      "publisher",
+      "source_url",
+      "document_type",
+      "source_tier",
+      "jurisdiction",
+      "commencement_status",
+      "audience_scope",
+      "expected_terms",
+      "source_kind",
+      "review_status"
+    ],
+    "properties": {
+      "key": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{1,119}$"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 2
+      },
+      "short_title": {
+        "type": ["string", "null"],
+        "minLength": 1
+      },
+      "publisher": {
+        "type": "string",
+        "minLength": 2
+      },
+      "authority_name": {
+        "type": ["string", "null"],
+        "minLength": 2
+      },
+      "source_url": {
+        "type": "string",
+        "pattern": "^(https://|workspace://)\\S+$"
+      },
+      "canonical_url": {
+        "type": ["string", "null"],
+        "pattern": "^(https://|workspace://)\\S+$"
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "legislation",
+          "rule",
+          "notification",
+          "commencement_notification",
+          "corrigendum",
+          "direction",
+          "advisory",
+          "reporting_guidance",
+          "emergency_guidance",
+          "legal_aid_guidance",
+          "faq",
+          "judgment",
+          "zenom_guidance",
+          "internal_guidance"
+        ]
+      },
+      "source_tier": {
+        "type": "string",
+        "enum": [
+          "curated_official",
+          "live_official",
+          "secondary_context",
+          "internal_guidance"
+        ]
+      },
+      "jurisdiction": {
+        "type": "string",
+        "minLength": 2
+      },
+      "territorial_scope": {
+        "type": ["string", "null"],
+        "minLength": 2
+      },
+      "language": {
+        "type": "string",
+        "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$",
+        "default": "en"
+      },
+      "version": {
+        "type": ["string", "null"],
+        "minLength": 1
+      },
+      "act_number": {
+        "type": ["string", "null"],
+        "minLength": 1
+      },
+      "notification_number": {
+        "type": ["string", "null"],
+        "minLength": 1
+      },
+      "enactment_date": {
+        "type": ["string", "null"],
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "publication_date": {
+        "type": ["string", "null"],
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "effective_from": {
+        "type": ["string", "null"],
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "effective_to": {
+        "type": ["string", "null"],
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "commencement_status": {
+        "type": "string",
+        "enum": [
+          "in_force",
+          "partially_commenced",
+          "future_commencement",
+          "superseded",
+          "repealed",
+          "guidance_active",
+          "unknown"
+        ]
+      },
+      "audience_scope": {
+        "type": "string",
+        "enum": [
+          "general_public",
+          "organizational_reporting",
+          "civil_adjudication",
+          "intermediaries",
+          "judicial_precedent",
+          "law_enforcement_and_legal_aid",
+          "internal_guidance"
+        ]
+      },
+      "expected_terms": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "source_kind": {
+        "type": "string",
+        "enum": [
+          "pdf",
+          "html",
+          "markdown",
+          "collection"
+        ]
+      },
+      "resolver": {
+        "type": ["string", "null"],
+        "minLength": 1
+      },
+      "supersedes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,119}$"
+        }
+      },
+      "related_documents": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,119}$"
+        }
+      },
+      "review_status": {
+        "type": "string",
+        "enum": [
+          "verified",
+          "needs_manual_review",
+          "pending_review",
+          "deprecated"
+        ]
+      },
+      "provision_overrides": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provision_type",
+            "provision_number",
+            "commencement_status"
+          ],
+          "properties": {
+            "provision_type": {
+              "type": "string",
+              "enum": [
+                "section",
+                "subsection",
+                "clause",
+                "rule",
+                "sub_rule",
+                "schedule",
+                "direction",
+                "article",
+                "order"
+              ]
+            },
+            "provision_number": {
+              "type": "string",
+              "minLength": 1
+            },
+            "subsection_number": {
+              "type": ["string", "null"],
+              "minLength": 1
+            },
+            "clause_number": {
+              "type": ["string", "null"],
+              "minLength": 1
+            },
+            "effective_from": {
+              "type": ["string", "null"],
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "effective_to": {
+              "type": ["string", "null"],
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "commencement_status": {
+              "type": "string",
+              "enum": [
+                "in_force",
+                "partially_commenced",
+                "future_commencement",
+                "superseded",
+                "repealed",
+                "unknown"
+              ]
+            },
+            "commencement_notification": {
+              "type": ["string", "null"],
+              "minLength": 1
+            },
+            "notes": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      },
+      "metadata": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    }
+  }
+}

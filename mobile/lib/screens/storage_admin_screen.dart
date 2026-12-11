@@ -155,8 +155,8 @@ class _ProviderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ready = provider.status == 'ready';
     final providerName = provider.id == 'google_drive_pro'
-        ? 'Zenom Pro · Google Drive'
-        : 'Zenom Plus · Google Drive';
+        ? 'CaseSaathi Pro · Google Drive'
+        : 'CaseSaathi Plus · Google Drive';
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 15),
       decoration: const BoxDecoration(

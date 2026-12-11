@@ -283,7 +283,7 @@ class _WelcomePanel extends StatelessWidget {
                 Text(
                     hasCase
                         ? 'Collect what happened, keep original records together, and decide what—if anything—you want to do next. You remain in control of every step.'
-                        : 'You can begin with one case label, keep an original record, or explore how Zenom works. There is no need to fill every section now.',
+                        : 'You can begin with one case label, keep an original record, or explore how CaseSaathi works. There is no need to fill every section now.',
                     style: const TextStyle(
                         color: Color(0xFF687267), fontSize: 12, height: 1.6)),
                 const SizedBox(height: 14),

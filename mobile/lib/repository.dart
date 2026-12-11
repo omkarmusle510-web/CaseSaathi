@@ -288,17 +288,34 @@ class ZenomRepository implements NotificationApi {
     });
   }
 
+  static String? normalizeNavigatorTopic(String? topic) {
+    final trimmed = topic?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'auto-detect' || lower == 'auto') return null;
+    return trimmed;
+  }
+
   Future<LegalNavigatorResult> askLegalNavigator({
     required String query,
-    required String jurisdiction,
-    required String topic,
+    String? jurisdiction,
+    String? topic,
     int topK = 6,
+    bool? webResearch,
+    String? asOfDate,
   }) async {
+    final trimmedJurisdiction = jurisdiction?.trim();
+    final effectiveTopic = normalizeNavigatorTopic(topic);
+    final trimmedAsOfDate = asOfDate?.trim();
     final data = await _invoke('legal-navigator', <String, dynamic>{
       'query': query,
-      'jurisdiction': jurisdiction,
-      'topic': topic,
       'topK': topK,
+      if (trimmedJurisdiction != null && trimmedJurisdiction.isNotEmpty)
+        'jurisdiction': trimmedJurisdiction,
+      if (effectiveTopic != null) 'topic': effectiveTopic,
+      if (webResearch != null) 'webResearch': webResearch,
+      if (trimmedAsOfDate != null && trimmedAsOfDate.isNotEmpty)
+        'asOfDate': trimmedAsOfDate,
     });
     return LegalNavigatorResult.fromJson(data);
   }
@@ -549,7 +566,9 @@ class ZenomRepository implements NotificationApi {
       // dump and the real reason is lost.
       final platformMessage = stringValue(details['message']);
       if (platformMessage.isNotEmpty) {
-        return status == null ? platformMessage : '$platformMessage (HTTP $status)';
+        return status == null
+            ? platformMessage
+            : '$platformMessage (HTTP $status)';
       }
     }
     if (details is String) {

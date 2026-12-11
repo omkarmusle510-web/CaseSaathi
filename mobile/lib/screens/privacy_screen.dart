@@ -36,7 +36,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
                 ?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.8)),
         const SizedBox(height: 8),
         const Text(
-            'Choose how much appears on screen, understand what Zenom can and cannot protect, and keep administrative controls separate.',
+            'Choose how much appears on screen, understand what CaseSaathi can and cannot protect, and keep administrative controls separate.',
             style:
                 TextStyle(color: ZenomColors.muted, fontSize: 13, height: 1.6)),
         const SizedBox(height: 19),
@@ -136,7 +136,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
                       message: 'Checking authenticated storage status…'),
                 if (storage != null) ...<Widget>[
                   _snapshot(
-                      'Private Zenom storage',
+                      'Private CaseSaathi storage',
                       capabilityLabel(
                           storage.defaultStorage?.status ?? 'unavailable')),
                   _snapshot(

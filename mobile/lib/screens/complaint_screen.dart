@@ -149,7 +149,7 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
           const SizedBox(height: 14),
           const ZenomNotice(
               message:
-                  'Review every date, certainty label, association, and allegation yourself. Zenom does not provide legal advice or submit this draft.',
+                  'Review every date, certainty label, association, and allegation yourself. CaseSaathi does not provide legal advice or submit this draft.',
               type: NoticeType.warning),
         ],
       ],
@@ -559,7 +559,7 @@ class _ComplaintScreenState extends State<ComplaintScreen> {
       final safeName = selectedCase.title
           .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '-')
           .toLowerCase();
-      final filename = '${safeName.isEmpty ? 'zenom-draft' : safeName}.txt';
+      final filename = '${safeName.isEmpty ? 'casesaathi-draft' : safeName}.txt';
       final path = await controller.runExternalInteraction(() =>
           FilePicker.platform.saveFile(
               fileName: filename,

@@ -26,6 +26,15 @@ List<JsonMap> mapList(dynamic value) {
       .toList();
 }
 
+List<String> stringList(dynamic value) {
+  if (value is! List) return const <String>[];
+  return value
+      .whereType<String>()
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList(growable: false);
+}
+
 class CaseRecord {
   const CaseRecord({
     required this.id,
@@ -416,45 +425,161 @@ class StorageStatus {
 }
 
 class LegalTriage {
-  const LegalTriage(
-      {required this.blocked, required this.decision, this.message});
+  const LegalTriage({
+    required this.blocked,
+    required this.decision,
+    this.category,
+    this.message,
+  });
 
   final bool blocked;
   final String decision;
+  final String? category;
   final String? message;
 
   factory LegalTriage.fromJson(JsonMap json) => LegalTriage(
         blocked: json['blocked'] == true,
         decision: stringValue(json['decision']),
+        category: nullableString(json['category']),
         message: nullableString(json['message']),
       );
 }
 
+class LegalClassification {
+  const LegalClassification({
+    required this.jurisdiction,
+    required this.topic,
+    required this.queryKind,
+    this.primaryCategory,
+    this.secondaryIntents = const <String>[],
+  });
+
+  final String jurisdiction;
+  final String topic;
+  final String queryKind;
+  final String? primaryCategory;
+  final List<String> secondaryIntents;
+
+  static LegalClassification? maybeFromJson(dynamic value) {
+    if (value is! Map) return null;
+    final json = mapValue(value);
+    if (json.isEmpty) return null;
+    return LegalClassification.fromJson(json);
+  }
+
+  factory LegalClassification.fromJson(JsonMap json) => LegalClassification(
+        jurisdiction: stringValue(json['jurisdiction']),
+        topic: stringValue(json['topic']),
+        queryKind: stringValue(json['query_kind']),
+        primaryCategory: nullableString(json['primary_category']),
+        secondaryIntents: stringList(json['secondary_intents']),
+      );
+}
+
+class ApplicableProvision {
+  const ApplicableProvision({
+    required this.provision,
+    required this.act,
+    required this.summary,
+    this.commencementStatus,
+    this.citationIds = const <String>[],
+  });
+
+  final String provision;
+  final String act;
+  final String summary;
+  final String? commencementStatus;
+  final List<String> citationIds;
+
+  factory ApplicableProvision.fromJson(JsonMap json) => ApplicableProvision(
+        provision: stringValue(json['provision']),
+        act: stringValue(json['act']),
+        summary: stringValue(json['summary']),
+        commencementStatus: nullableString(
+            json['commencement_status'] ?? json['commencementStatus']),
+        citationIds: stringList(json['citation_ids'] ?? json['citationIds']),
+      );
+}
+
 class LegalClaim {
-  const LegalClaim({required this.text, required this.citationChunkIds});
+  const LegalClaim({
+    required this.text,
+    required this.citationChunkIds,
+    this.citationIds = const <String>[],
+    this.citationSourceIds = const <String>[],
+  });
 
   final String text;
   final List<String> citationChunkIds;
+  final List<String> citationIds;
+  final List<String> citationSourceIds;
 
   factory LegalClaim.fromJson(JsonMap json) => LegalClaim(
         text: stringValue(json['text']),
-        citationChunkIds: (json['citation_chunk_ids'] is List)
-            ? (json['citation_chunk_ids'] as List).whereType<String>().toList()
-            : const <String>[],
+        citationChunkIds: stringList(json['citation_chunk_ids']),
+        citationIds: stringList(json['citation_ids']),
+        citationSourceIds: stringList(json['citation_source_ids']),
       );
 }
 
 class LegalAnswer {
-  const LegalAnswer({required this.status, this.text, required this.claims});
+  const LegalAnswer({
+    required this.status,
+    this.text,
+    required this.claims,
+    this.answerType,
+    this.summary,
+    this.immediateSafety = const <String>[],
+    this.legalFramework = const <String>[],
+    this.applicableProvisions = const <ApplicableProvision>[],
+    this.practicalNextSteps = const <String>[],
+    this.reportingOptions = const <String>[],
+    this.evidencePreservation = const <String>[],
+    this.importantLimitations = const <String>[],
+    this.followUpQuestions = const <String>[],
+  });
 
   final String status;
   final String? text;
   final List<LegalClaim> claims;
+  final String? answerType;
+  final String? summary;
+  final List<String> immediateSafety;
+  final List<String> legalFramework;
+  final List<ApplicableProvision> applicableProvisions;
+  final List<String> practicalNextSteps;
+  final List<String> reportingOptions;
+  final List<String> evidencePreservation;
+  final List<String> importantLimitations;
+  final List<String> followUpQuestions;
+
+  bool get hasStructuredSections =>
+      summary != null ||
+      immediateSafety.isNotEmpty ||
+      legalFramework.isNotEmpty ||
+      applicableProvisions.isNotEmpty ||
+      practicalNextSteps.isNotEmpty ||
+      reportingOptions.isNotEmpty ||
+      evidencePreservation.isNotEmpty ||
+      importantLimitations.isNotEmpty ||
+      followUpQuestions.isNotEmpty;
 
   factory LegalAnswer.fromJson(JsonMap json) => LegalAnswer(
         status: stringValue(json['status'], 'unavailable'),
         text: nullableString(json['text']),
         claims: mapList(json['claims']).map(LegalClaim.fromJson).toList(),
+        answerType: nullableString(json['answer_type']),
+        summary: nullableString(json['summary']),
+        immediateSafety: stringList(json['immediate_safety']),
+        legalFramework: stringList(json['legal_framework']),
+        applicableProvisions: mapList(json['applicable_provisions'])
+            .map(ApplicableProvision.fromJson)
+            .toList(),
+        practicalNextSteps: stringList(json['practical_next_steps']),
+        reportingOptions: stringList(json['reporting_options']),
+        evidencePreservation: stringList(json['evidence_preservation']),
+        importantLimitations: stringList(json['important_limitations']),
+        followUpQuestions: stringList(json['follow_up_questions']),
       );
 }
 
@@ -469,6 +594,18 @@ class LegalCitation {
     required this.quote,
     this.page,
     this.documentType,
+    this.sourceId,
+    this.sourceKind,
+    this.sourceTier,
+    this.sourceCategory,
+    this.verificationStatus,
+    this.approvalStatus,
+    this.sourceQuality,
+    this.publicationDate,
+    this.retrievedAt,
+    this.canonicalUrl,
+    this.jurisdiction,
+    this.contentHash,
   });
 
   final String citationId;
@@ -480,6 +617,22 @@ class LegalCitation {
   final String quote;
   final String? page;
   final String? documentType;
+  final String? sourceId;
+  final String? sourceKind;
+  final String? sourceTier;
+  final String? sourceCategory;
+  final String? verificationStatus;
+  final String? approvalStatus;
+  final String? sourceQuality;
+  final String? publicationDate;
+  final String? retrievedAt;
+  final String? canonicalUrl;
+  final String? jurisdiction;
+  final String? contentHash;
+
+  String get effectiveUrl => sourceUrl.trim().isNotEmpty
+      ? sourceUrl.trim()
+      : (canonicalUrl?.trim() ?? '');
 
   factory LegalCitation.fromJson(JsonMap json) => LegalCitation(
         citationId: stringValue(json['citation_id']),
@@ -489,28 +642,147 @@ class LegalCitation {
         sourceUrl: stringValue(json['source_url']),
         publisher: stringValue(json['publisher']),
         quote: stringValue(json['quote']),
-        page: nullableString(json['page']),
+        page: json['page'] is num
+            ? json['page'].toString()
+            : nullableString(json['page']),
         documentType: nullableString(json['document_type']),
+        sourceId: nullableString(json['source_id']),
+        sourceKind: nullableString(json['source_kind']),
+        sourceTier: nullableString(json['source_tier']),
+        sourceCategory: nullableString(json['source_category']),
+        verificationStatus: nullableString(json['verification_status']),
+        approvalStatus: nullableString(json['approval_status']),
+        sourceQuality: nullableString(json['source_quality']),
+        publicationDate: nullableString(json['publication_date']),
+        retrievedAt: nullableString(json['retrieved_at']),
+        canonicalUrl: nullableString(json['canonical_url']),
+        jurisdiction: nullableString(json['jurisdiction']),
+        contentHash: nullableString(json['content_hash']),
       );
 }
 
 class LegalRetrieval {
-  const LegalRetrieval(
-      {required this.status,
-      this.count,
-      this.embeddingProvider,
-      this.embeddingModel});
+  const LegalRetrieval({
+    required this.status,
+    this.count,
+    this.embeddingProvider,
+    this.embeddingModel,
+    this.webResearchChunkCount,
+    this.sufficiencyStatus,
+  });
 
   final String status;
   final int? count;
   final String? embeddingProvider;
   final String? embeddingModel;
+  final int? webResearchChunkCount;
+  final String? sufficiencyStatus;
 
   factory LegalRetrieval.fromJson(JsonMap json) => LegalRetrieval(
         status: stringValue(json['status'], 'unknown'),
         count: (json['count'] as num?)?.toInt(),
         embeddingProvider: nullableString(json['embedding_provider']),
         embeddingModel: nullableString(json['embedding_model']),
+        webResearchChunkCount:
+            (json['web_research_chunk_count'] as num?)?.toInt(),
+        sufficiencyStatus: nullableString(json['sufficiency_status'] ??
+            mapValue(json['diagnostics'])['sufficiency_status']),
+      );
+}
+
+class ExternalResearchSource {
+  const ExternalResearchSource({
+    required this.sourceId,
+    required this.title,
+    required this.publisher,
+    required this.sourceUrl,
+    this.canonicalUrl,
+    this.publicationDate,
+    this.retrievedAt,
+    this.sourceTier,
+    this.sourceCategory,
+    this.sourceQuality,
+    required this.verificationStatus,
+    required this.approvalStatus,
+    this.excerpt,
+  });
+
+  final String sourceId;
+  final String title;
+  final String publisher;
+  final String sourceUrl;
+  final String? canonicalUrl;
+  final String? publicationDate;
+  final String? retrievedAt;
+  final String? sourceTier;
+  final String? sourceCategory;
+  final String? sourceQuality;
+  final String verificationStatus;
+  final String approvalStatus;
+  final String? excerpt;
+
+  String get effectiveUrl => sourceUrl.trim().isNotEmpty
+      ? sourceUrl.trim()
+      : (canonicalUrl?.trim() ?? '');
+
+  factory ExternalResearchSource.fromJson(JsonMap json) =>
+      ExternalResearchSource(
+        sourceId: stringValue(json['source_id']),
+        title: stringValue(json['title'], 'Untitled source'),
+        publisher: stringValue(json['publisher']),
+        sourceUrl:
+            stringValue(json['source_url'] ?? json['discovered_url'] ?? ''),
+        canonicalUrl: nullableString(json['canonical_url']),
+        publicationDate: nullableString(json['publication_date']),
+        retrievedAt: nullableString(json['retrieved_at']),
+        sourceTier: nullableString(json['source_tier']),
+        sourceCategory: nullableString(json['source_category']),
+        sourceQuality: nullableString(json['source_quality']),
+        verificationStatus:
+            stringValue(json['verification_status'], 'candidate'),
+        approvalStatus: stringValue(json['approval_status'], 'pending'),
+        excerpt: nullableString(json['excerpt'] ?? json['content_excerpt']),
+      );
+}
+
+class LegalResearchInfo {
+  const LegalResearchInfo({
+    required this.status,
+    this.provider,
+    this.triggerReasons = const <String>[],
+    this.candidatesCount = 0,
+    this.verifiedSourceCount = 0,
+    this.verifiedChunkCount = 0,
+    this.sources = const <ExternalResearchSource>[],
+  });
+
+  final String status;
+  final String? provider;
+  final List<String> triggerReasons;
+  final int candidatesCount;
+  final int verifiedSourceCount;
+  final int verifiedChunkCount;
+  final List<ExternalResearchSource> sources;
+
+  static LegalResearchInfo? maybeFromJson(dynamic value) {
+    if (value is! Map) return null;
+    final json = mapValue(value);
+    if (json.isEmpty) return null;
+    return LegalResearchInfo.fromJson(json);
+  }
+
+  factory LegalResearchInfo.fromJson(JsonMap json) => LegalResearchInfo(
+        status: stringValue(json['status'], 'not_run'),
+        provider: nullableString(json['provider']),
+        triggerReasons: stringList(json['trigger_reasons']),
+        candidatesCount: (json['candidates_count'] as num?)?.toInt() ?? 0,
+        verifiedSourceCount:
+            (json['verified_source_count'] as num?)?.toInt() ?? 0,
+        verifiedChunkCount:
+            (json['verified_chunk_count'] as num?)?.toInt() ?? 0,
+        sources: mapList(json['sources'])
+            .map(ExternalResearchSource.fromJson)
+            .toList(),
       );
 }
 
@@ -522,6 +794,10 @@ class LegalNavigatorResult {
     required this.citations,
     required this.retrieval,
     required this.warnings,
+    this.safetyNotice,
+    this.classification,
+    this.research,
+    this.followUpQuestion,
   });
 
   final String query;
@@ -530,18 +806,30 @@ class LegalNavigatorResult {
   final List<LegalCitation> citations;
   final LegalRetrieval retrieval;
   final List<String> warnings;
+  final String? safetyNotice;
+  final LegalClassification? classification;
+  final LegalResearchInfo? research;
+  final String? followUpQuestion;
 
-  factory LegalNavigatorResult.fromJson(JsonMap json) => LegalNavigatorResult(
-        query: stringValue(json['query']),
-        triage: LegalTriage.fromJson(mapValue(json['triage'])),
-        answer: LegalAnswer.fromJson(mapValue(json['answer'])),
-        citations:
-            mapList(json['citations']).map(LegalCitation.fromJson).toList(),
-        retrieval: LegalRetrieval.fromJson(mapValue(json['retrieval'])),
-        warnings: (json['warnings'] is List)
-            ? (json['warnings'] as List).whereType<String>().toList()
-            : const <String>[],
-      );
+  factory LegalNavigatorResult.fromJson(JsonMap json) {
+    final researchMap =
+        json['research'] is Map ? mapValue(json['research']) : null;
+    final rawClassification = json['classification'] ??
+        (researchMap != null ? researchMap['classification'] : null);
+    return LegalNavigatorResult(
+      query: stringValue(json['query']),
+      triage: LegalTriage.fromJson(mapValue(json['triage'])),
+      safetyNotice: nullableString(json['safety_notice']),
+      classification: LegalClassification.maybeFromJson(rawClassification),
+      answer: LegalAnswer.fromJson(mapValue(json['answer'])),
+      citations:
+          mapList(json['citations']).map(LegalCitation.fromJson).toList(),
+      retrieval: LegalRetrieval.fromJson(mapValue(json['retrieval'])),
+      research: LegalResearchInfo.maybeFromJson(json['research']),
+      followUpQuestion: nullableString(json['follow_up_question']),
+      warnings: stringList(json['warnings']),
+    );
+  }
 }
 
 class TrustedContact {

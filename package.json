@@ -7,11 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx --test tests/storage.test.ts tests/google_drive_oauth.test.ts tests/legal_research.test.ts tests/app_lock.test.ts tests/llm_config.test.ts tests/notification_jobs.test.ts tests/notification_ui.test.ts tests/security_recovery.test.ts tests/emergency_location.test.ts"
+    "test": "tsx --test tests/storage.test.ts tests/google_drive_oauth.test.ts tests/legal_research.test.ts tests/legal_navigator_pipeline.test.ts tests/app_lock.test.ts tests/llm_config.test.ts tests/notification_jobs.test.ts tests/notification_ui.test.ts tests/security_recovery.test.ts tests/emergency_location.test.ts tests/complaint_builder.test.ts"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
+    "dejavu-fonts-ttf": "^2.37.3",
+    "pdf-lib": "^1.17.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

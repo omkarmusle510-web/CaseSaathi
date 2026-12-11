@@ -192,7 +192,7 @@ class NotificationRecord {
   factory NotificationRecord.fromJson(JsonMap json) => NotificationRecord(
         id: stringValue(json['id']),
         type: stringValue(json['type'], 'notification'),
-        title: stringValue(json['title'], 'Zenom'),
+        title: stringValue(json['title'], 'CaseSaathi'),
         body: stringValue(json['body'], 'You have a new notification.'),
         createdAt: dateValue(json['createdAt'] ?? json['created_at']),
         readAt: dateValue(json['readAt'] ?? json['read_at']),

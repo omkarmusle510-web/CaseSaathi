@@ -2,9 +2,10 @@
 
 These editable Mermaid diagrams describe the supported React/Vite, Flutter, and
 Supabase paths. They are based on source files, migrations, and manifests in
-this repository. The Python foundation and SafePath are not expanded into
-separate runtime systems because the supported README identifies them as
-preserved or product-level UI paths rather than the active backend.
+this repository. The preserved Python foundation is not expanded into a
+separate runtime system; SafePath runs within the Supabase `Edge Functions ->
+PostgreSQL + external research` boundary shown in `system-context.mmd`, with
+curated corpus ingestion handled offline by `scripts/ingest_knowledge.py`.
 
 - [System context](./system-context.mmd): clients, Auth, Edge Functions,
   persistence, storage, and external boundaries.

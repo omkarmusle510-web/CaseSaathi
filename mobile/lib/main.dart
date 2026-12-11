@@ -53,7 +53,7 @@ class ZenomApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Zenom',
+      title: 'CaseSaathi',
       debugShowCheckedModeBanner: false,
       theme: ZenomTheme.light(),
       home: controller == null

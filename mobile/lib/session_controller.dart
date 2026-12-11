@@ -551,7 +551,7 @@ class ZenomController extends ChangeNotifier {
       final count = result.notifiedRecipientCount;
       setNotice(
         count > 0
-            ? 'Emergency event recorded. In-app alerts were created for $count linked Trusted Circle account${count == 1 ? '' : 's'}; Zenom cannot confirm they have been seen. Emergency services were not contacted.'
+            ? 'Emergency event recorded. In-app alerts were created for $count linked Trusted Circle account${count == 1 ? '' : 's'}; CaseSaathi cannot confirm they have been seen. Emergency services were not contacted.'
             : 'Emergency event recorded. No linked Trusted Circle account was available, so no alert was created. Emergency services were not contacted.',
         count > 0 ? NoticeType.success : NoticeType.warning,
       );
@@ -690,7 +690,7 @@ class ZenomController extends ChangeNotifier {
     }
     if (existing == LocationPermissionOutcome.blocked) {
       setNotice(
-          'Location permission is blocked for Zenom in your device settings. Until you allow it there, no location can be attached to an emergency alert.',
+          'Location permission is blocked for CaseSaathi in your device settings. Until you allow it there, no location can be attached to an emergency alert.',
           NoticeType.warning);
       return;
     }

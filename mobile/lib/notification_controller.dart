@@ -353,7 +353,7 @@ class NotificationController extends ChangeNotifier {
     switch (event.type) {
       case PushEventType.foreground:
         foregroundNotice =
-            'You have a new notification. Open Zenom to review it.';
+            'You have a new notification. Open CaseSaathi to review it.';
         notifyListeners();
         if (canOperate) unawaited(refreshInbox());
       case PushEventType.opened:
