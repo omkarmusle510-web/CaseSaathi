@@ -1,4 +1,4 @@
-import { appUnlockHeaders, clearAppUnlockToken, setAppUnlockToken, supabase, supabaseConfigured, supabaseUrl } from "./supabase.js";
+import { appUnlockHeaders, clearAppUnlockToken, setAppUnlockToken, supabase, supabaseAnonKey, supabaseConfigured, supabaseUrl } from "./supabase.js";
 
 export async function invokeEdgeFunction(name, body, options = {}) {
   if (!supabaseConfigured || !supabase) {
@@ -121,7 +121,7 @@ export async function downloadEvidence(evidenceId) {
   const response = await fetch(`${supabaseUrl}/functions/v1/evidence-access?evidence_id=${encodeURIComponent(evidenceId)}`, {
     headers: {
       Authorization: `Bearer ${token}`,
-      apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+      apikey: supabaseAnonKey,
       ...appUnlockHeaders(),
     },
   });
