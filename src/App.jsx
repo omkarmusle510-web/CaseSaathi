@@ -199,7 +199,11 @@ function AuthPanel({ session, onSession, onNotice, loading }) {
     event.preventDefault();
     if (!supabase) return;
     setBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({ email });
+    const emailRedirectTo = typeof window !== "undefined" ? window.location.origin : undefined;
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: emailRedirectTo ? { emailRedirectTo } : undefined,
+    });
     setBusy(false);
     onNotice(error
       ? { type: "error", message: error.message }

@@ -1,7 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 
-export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const rawSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+export const supabaseUrl = typeof rawSupabaseUrl === "string" ? rawSupabaseUrl.trim().replace(/\/+$/, "") : "";
+export const supabaseAnonKey = typeof rawSupabaseAnonKey === "string" ? rawSupabaseAnonKey.trim() : "";
 
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 export const supabase = supabaseConfigured
